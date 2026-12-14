@@ -423,7 +423,12 @@ export function AppContent() {
     getNextPageParam: (lastPage) =>
       lastPage.pagination?.hasMore ? lastPage.pagination.page + 1 : undefined,
     enabled: Boolean(isAuthenticated && userId && selectedGroupId),
-    staleTime: CACHE_TTL.FILE_LIST_MS,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: () => (typeof document !== "undefined" && document.hidden ? false : 8000),
+    refetchIntervalInBackground: false,
     gcTime: 15 * 60 * 1000,
     initialData: cachedGroupFiles
       ? {
@@ -614,6 +619,9 @@ export function AppContent() {
 
       invalidateGroupFilesCache(queryClient, userId, selectedGroupId);
       invalidateGroupCaches(queryClient, userId);
+      queryClient.invalidateQueries({ queryKey: ["my-uploads"] });
+      queryClient.invalidateQueries({ queryKey: ["all-files"] });
+      queryClient.invalidateQueries({ queryKey: ["shared-with-me"] });
       queryClient.invalidateQueries({ queryKey: ["admin-files"] });
       queryClient.invalidateQueries({ queryKey: ["admin-metrics"] });
       queryClient.invalidateQueries({ queryKey: ["admin-storage"] });
@@ -644,6 +652,9 @@ export function AppContent() {
       invalidateGroupCaches(queryClient, userId);
       invalidateGroupFilesCache(queryClient, userId, selectedGroupId);
       queryClient.invalidateQueries({ queryKey: ["admin-groups"] });
+      queryClient.invalidateQueries({ queryKey: ["my-uploads"] });
+      queryClient.invalidateQueries({ queryKey: ["all-files"] });
+      queryClient.invalidateQueries({ queryKey: ["shared-with-me"] });
       queryClient.invalidateQueries({ queryKey: ["admin-files"] });
       queryClient.invalidateQueries({ queryKey: ["admin-metrics"] });
       queryClient.invalidateQueries({ queryKey: ["admin-storage"] });
@@ -1162,6 +1173,7 @@ export function AppContent() {
             invalidateGroupCaches(queryClient, userId);
             queryClient.invalidateQueries({ queryKey: ["my-uploads"] });
             queryClient.invalidateQueries({ queryKey: ["all-files"] });
+            queryClient.invalidateQueries({ queryKey: ["shared-with-me"] });
             void refetchFiles();
           }}
         />

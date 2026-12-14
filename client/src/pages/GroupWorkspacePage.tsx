@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Icon, Avatar } from "../components/Icons";
-import { api, Group, FileItem, GroupMemberItem } from "../services/api";
+import { api, Group, FileItem, GroupMemberItem, getUserInfo } from "../services/api";
 import { FileTable, formatTimeAgo } from "../components/FileTable";
 import { UploadModal, PreviewModal, DeleteModal } from "../components/Modals";
 
@@ -31,9 +31,16 @@ export function GroupWorkspacePage({ groupId, onBack, onNavigateUser }: GroupWor
   });
 
   // Group Files Query
+  const userId = getUserInfo()?.id || getUserInfo()?._id || null;
   const { data: files = [], isLoading: filesLoading } = useQuery({
-    queryKey: ["group-files", groupId],
+    queryKey: ["group-files", userId, groupId],
     queryFn: () => api.getGroupFiles(groupId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: () => (typeof document !== "undefined" && document.hidden ? false : 8000),
+    refetchIntervalInBackground: false,
   });
 
   // Group Members Query

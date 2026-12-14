@@ -28,10 +28,26 @@ const feedbackRoutes = require('./routes/feedbackRoutes');
 const { startAIWorker, stopAIWorker } = require('./services/aiQueue');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = parseInt(process.env.PORT || '3000', 10);
+const HOST = process.env.HOST || '0.0.0.0';
+const SHOULD_START_AI_WORKER_IN_PROCESS = process.env.START_WORKERS_IN_PROCESS !== 'false';
+let isShuttingDown = false;
 
-// Trust first proxy if running behind reverse proxy or localhost
+// Trust first proxy (OCI Load Balancer / reverse proxy)
 app.set('trust proxy', 1);
+
+// Health endpoints (mounted before rate limiters so LB probes are never throttled)
+app.get('/health/live', (_req, res) => {
+  res.status(200).json({ status: 'alive' });
+});
+
+app.get('/health/ready', (_req, res) => {
+  const mongoReady = mongoose.connection.readyState === 1;
+  if (isShuttingDown || !mongoReady) {
+    return res.status(503).json({ status: 'not_ready' });
+  }
+  return res.status(200).json({ status: 'ready' });
+});
 
 // 1. Security Headers (Helmet - Requirement 7 & 10)
 app.use(securityHeaders);
@@ -121,17 +137,44 @@ app.use((err, req, res, next) => {
 if (process.env.VERCEL) {
   module.exports = app;
 } else {
-  const server = app.listen(PORT, () => {
-    console.log(`Secure FileShare Server running on port ${PORT}`);
-    startAIWorker();
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`Secure FileShare Server running on http://${HOST}:${PORT}`);
+    if (SHOULD_START_AI_WORKER_IN_PROCESS) {
+      startAIWorker();
+    } else {
+      console.log('[Server] START_WORKERS_IN_PROCESS=false — skipping in-process AI worker fork');
+    }
   });
 
-  process.on('SIGTERM', () => {
-    stopAIWorker();
-  });
-  process.on('SIGINT', () => {
-    stopAIWorker();
-  });
+  const gracefulShutdown = async (signal) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`[Server] Received ${signal}. Starting graceful shutdown...`);
+
+    const forceTimer = setTimeout(() => {
+      console.error('[Server] Forced exit after graceful shutdown timeout');
+      process.exit(1);
+    }, 10000);
+    forceTimer.unref();
+
+    server.close(async () => {
+      try {
+        if (SHOULD_START_AI_WORKER_IN_PROCESS) {
+          stopAIWorker();
+        }
+        await mongoose.disconnect().catch(() => {});
+        clearTimeout(forceTimer);
+        console.log('[Server] Graceful shutdown complete');
+        process.exit(0);
+      } catch (err) {
+        console.error('[Server] Shutdown error:', err.message);
+        process.exit(1);
+      }
+    });
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
   module.exports = { app, server };
 }

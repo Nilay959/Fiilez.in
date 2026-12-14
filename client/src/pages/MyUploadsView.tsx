@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "../components/Icons";
-import { api, Group, FileItem } from "../services/api";
+import { api, Group, FileItem, getUserInfo } from "../services/api";
 import { FileTable } from "../components/FileTable";
 import { PreviewModal, DeleteModal, UploadModal } from "../components/Modals";
 
@@ -18,9 +18,16 @@ export function MyUploadsView({ groups, onOpenUpload, onNavigateUser }: MyUpload
   const [deleteFileItem, setDeleteFileItem] = useState<FileItem | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
 
+  const userId = getUserInfo()?.id || getUserInfo()?._id || null;
   const { data: myFiles = [], isLoading } = useQuery({
-    queryKey: ["my-uploads", selectedGroup],
+    queryKey: ["my-uploads", userId, selectedGroup],
     queryFn: () => api.getMyUploads({ groupId: selectedGroup !== "all" ? selectedGroup : undefined }),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: () => (typeof document !== "undefined" && document.hidden ? false : 10000),
+    refetchIntervalInBackground: false,
   });
 
   const deleteMutation = useMutation({

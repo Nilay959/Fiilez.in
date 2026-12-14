@@ -329,11 +329,17 @@ export function GroupWorkspace({
         return true;
       })
       .sort((a, b) => {
-        if (sortOrder === "newest") return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        if (sortOrder === "oldest") return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        if (sortOrder === "largest") return (b.fileSize || 0) - (a.fileSize || 0);
-        if (sortOrder === "smallest") return (a.fileSize || 0) - (b.fileSize || 0);
-        return 0;
+        let diff = 0;
+        if (sortOrder === "newest") diff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        else if (sortOrder === "oldest") diff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        else if (sortOrder === "largest") diff = (b.fileSize || 0) - (a.fileSize || 0);
+        else if (sortOrder === "smallest") diff = (a.fileSize || 0) - (b.fileSize || 0);
+        if (diff !== 0) return diff;
+        const idA = String(a.id || a._id || "");
+        const idB = String(b.id || b._id || "");
+        return sortOrder === "oldest" || sortOrder === "smallest"
+          ? idA.localeCompare(idB)
+          : idB.localeCompare(idA);
       });
   }, [files, normalizedDebouncedQuery, typeFilter, sortOrder]);
 

@@ -566,6 +566,204 @@ export const api = {
   },
 
   // Files
+  uploadThumbnail: async (fileId: string, thumbnail: Blob): Promise<{ thumbnailStatus: string; thumbnailUrl: string | null }> => {
+    const formData = new FormData();
+    formData.append('thumbnail', thumbnail, 'thumbnail.webp');
+    const res = await fetch(`${API_URL}/files/${fileId}/thumbnail`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await getError(res));
+    return res.json();
+  },
+
+  uploadFileDirect: async (
+    groupId: string,
+    file: File,
+    onProgress?: (percent: number, stage: 'authorizing' | 'uploading' | 'completing') => void,
+    options?: { partConcurrency?: number; maxPartRetries?: number }
+  ): Promise<{
+    message: string;
+    file: FileItem;
+    timings: { authMs: number; uploadMs: number; completeMs: number; totalMs: number };
+  }> => {
+    const totalStart = performance.now();
+    const partConcurrency = Math.max(1, Math.min(6, options?.partConcurrency ?? 3));
+    const maxPartRetries = Math.max(1, Math.min(5, options?.maxPartRetries ?? 3));
+    const resolvedMime = file.type || 'application/octet-stream';
+
+    onProgress?.(0, 'authorizing');
+    const authStart = performance.now();
+    const initRes = await fetch(`${API_URL}/files/upload/init`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        groupId,
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: resolvedMime,
+      }),
+    });
+    if (!initRes.ok) throw new Error(await getError(initRes));
+    const initData = await initRes.json();
+    const authMs = Math.round(performance.now() - authStart);
+
+    const putWithProgress = (
+      url: string,
+      body: Blob,
+      contentType: string | undefined,
+      onBytes: (loaded: number) => void
+    ): Promise<{ etag: string; status: number }> =>
+      new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', url, true);
+        if (contentType) {
+          xhr.setRequestHeader('Content-Type', contentType);
+        }
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable) onBytes(evt.loaded);
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            const etag = xhr.getResponseHeader('ETag') || xhr.getResponseHeader('etag') || '';
+            resolve({ etag, status: xhr.status });
+          } else {
+            const err: any = new Error(`Direct storage upload failed (HTTP ${xhr.status})`);
+            err.status = xhr.status;
+            reject(err);
+          }
+        };
+        xhr.onerror = () => reject(new Error('Network error during direct storage upload'));
+        xhr.onabort = () => reject(new Error('Upload aborted'));
+        xhr.send(body);
+      });
+
+    const uploadStart = performance.now();
+    let completedParts: { PartNumber: number; ETag: string }[] | undefined;
+
+    try {
+      onProgress?.(0, 'uploading');
+      if (initData.mode === 'single') {
+        await putWithProgress(
+          initData.uploadUrl,
+          file,
+          initData.requiredHeaders?.['Content-Type'] || resolvedMime,
+          (loaded) => {
+            const pct = file.size > 0 ? Math.min(99, Math.round((loaded / file.size) * 100)) : 99;
+            onProgress?.(pct, 'uploading');
+          }
+        );
+      } else {
+        const partSize: number = initData.partSize;
+        const totalParts: number = initData.totalParts;
+        const urlMap = new Map<number, string>();
+        for (const p of initData.partUrls || []) {
+          urlMap.set(Number(p.partNumber), p.url);
+        }
+
+        const partLoaded = new Array<number>(totalParts).fill(0);
+        const results = new Array<{ PartNumber: number; ETag: string }>(totalParts);
+        const emitTotal = () => {
+          const sum = partLoaded.reduce((acc, v) => acc + v, 0);
+          const pct = file.size > 0 ? Math.min(99, Math.round((sum / file.size) * 100)) : 99;
+          onProgress?.(pct, 'uploading');
+        };
+
+        let nextIndex = 0;
+        const worker = async () => {
+          while (nextIndex < totalParts) {
+            const idx = nextIndex++;
+            const partNumber = idx + 1;
+            const start = idx * partSize;
+            const end = Math.min(file.size, start + partSize);
+            const chunk = file.slice(start, end);
+
+            let lastErr: any = null;
+            for (let attempt = 1; attempt <= maxPartRetries; attempt++) {
+              try {
+                let url = urlMap.get(partNumber);
+                if (!url) {
+                  const refRes = await fetch(`${API_URL}/files/upload/multipart/part-urls`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({ fileId: initData.fileId, partNumbers: [partNumber] }),
+                  });
+                  if (!refRes.ok) throw new Error(await getError(refRes));
+                  const refData = await refRes.json();
+                  url = refData.partUrls?.[0]?.url;
+                  if (url) urlMap.set(partNumber, url);
+                }
+                if (!url) throw new Error(`Missing upload URL for part ${partNumber}`);
+
+                const { etag } = await putWithProgress(url, chunk, undefined, (loaded) => {
+                  partLoaded[idx] = loaded;
+                  emitTotal();
+                });
+                if (!etag) {
+                  throw new Error('Storage CORS policy must expose the ETag header for multipart uploads.');
+                }
+                partLoaded[idx] = chunk.size;
+                emitTotal();
+                results[idx] = { PartNumber: partNumber, ETag: etag };
+                lastErr = null;
+                break;
+              } catch (err: any) {
+                lastErr = err;
+                partLoaded[idx] = 0;
+                emitTotal();
+                // Refresh URL on 403 (expired signature)
+                if (err?.status === 403) {
+                  urlMap.delete(partNumber);
+                }
+                if (attempt < maxPartRetries) {
+                  await new Promise((r) => setTimeout(r, 400 * Math.pow(2, attempt - 1)));
+                }
+              }
+            }
+            if (lastErr) throw lastErr;
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: Math.min(partConcurrency, totalParts) }, () => worker())
+        );
+        completedParts = results;
+      }
+    } catch (uploadErr: any) {
+      // Best-effort abort so R2 does not keep abandoned multipart parts
+      void fetch(`${API_URL}/files/upload/abort`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ fileId: initData.fileId, reason: uploadErr?.message || 'Upload failed' }),
+      }).catch(() => {});
+      throw uploadErr;
+    }
+
+    const uploadMs = Math.round(performance.now() - uploadStart);
+
+    onProgress?.(99, 'completing');
+    const completeStart = performance.now();
+    const completeRes = await fetch(`${API_URL}/files/upload/complete`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        fileId: initData.fileId,
+        ...(completedParts ? { parts: completedParts } : {}),
+      }),
+    });
+    if (!completeRes.ok) throw new Error(await getError(completeRes));
+    const completeData = await completeRes.json();
+    const completeMs = Math.round(performance.now() - completeStart);
+    const totalMs = Math.round(performance.now() - totalStart);
+
+    onProgress?.(100, 'completing');
+    return {
+      ...completeData,
+      timings: { authMs, uploadMs, completeMs, totalMs },
+    };
+  },
+
   uploadFile: async (groupId: string, file: File, thumbnail?: Blob | null): Promise<{ message: string; file: FileItem }> => {
     const formData = new FormData();
     formData.append('groupId', groupId);

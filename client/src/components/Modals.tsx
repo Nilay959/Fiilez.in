@@ -364,23 +364,25 @@ export function UploadModal({
       duration: 0,
     });
     try {
-      const thumbnailBlob = await generateClientThumbnail(uploadingFile);
-      const uploadRes = await api.uploadFile(targetId, uploadingFile, thumbnailBlob);
+      const uploadRes = await api.uploadFileDirect(targetId, uploadingFile, (pct, stage) => {
+        const label =
+          stage === "authorizing"
+            ? `Preparing "${uploadingFile.name}"...`
+            : stage === "completing"
+            ? `Finalizing "${uploadingFile.name}"...`
+            : `Uploading "${uploadingFile.name}" (${pct}%)`;
+        updateToast(toastId, {
+          type: "loading",
+          title: "Uploading your document",
+          message: label,
+          duration: 0,
+        });
+      });
+
       const uploadedId = uploadRes?.file?.id || uploadRes?.file?._id;
       const activeUserId = getUserInfo()?.id || getUserInfo()?._id;
-      if (
-        thumbnailBlob &&
-        uploadedId &&
-        activeUserId &&
-        uploadRes?.file?.thumbnailStatus === "completed"
-      ) {
-        await saveCachedThumbnailBlob(
-          activeUserId,
-          uploadedId,
-          uploadRes.file.thumbnailVersion || 1,
-          thumbnailBlob
-        );
-      }
+
+      // Immediately show the file and close the modal — never block on thumbnail generation!
       updateToast(toastId, {
         type: "success",
         title: "File uploaded",
@@ -389,6 +391,25 @@ export function UploadModal({
       setFile(null);
       onSuccess(uploadRes?.file, targetId);
       onClose();
+
+      // Generate & upload client-side WebP thumbnail asynchronously in the background
+      if (uploadedId && activeUserId) {
+        void (async () => {
+          try {
+            const thumbnailBlob = await generateClientThumbnail(uploadingFile);
+            if (!thumbnailBlob) return;
+            await api.uploadThumbnail(uploadedId, thumbnailBlob);
+            await saveCachedThumbnailBlob(
+              activeUserId,
+              uploadedId,
+              uploadRes.file.thumbnailVersion || 1,
+              thumbnailBlob
+            );
+          } catch {
+            // Non-fatal: server on-demand thumbnail fallback covers any missed client thumbnail
+          }
+        })();
+      }
     } catch (err: any) {
       const msg = err.message || "Failed to upload file";
       setError(msg);

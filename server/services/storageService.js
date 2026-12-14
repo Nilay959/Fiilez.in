@@ -1,5 +1,16 @@
 const multer = require('multer');
-const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
+const {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  CreateMultipartUploadCommand,
+  UploadPartCommand,
+  CompleteMultipartUploadCommand,
+  AbortMultipartUploadCommand,
+} = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 
 // R2 Config
@@ -49,8 +60,16 @@ async function getSyncedR2Date() {
 }
 
 // Memory storage for multer (buffer the file in memory before uploading to R2)
+// Configurable cap prevents uncontrolled memory usage on persistent compute instances.
+const MAX_UPLOAD_MB = Math.max(1, parseInt(process.env.MAX_UPLOAD_MB || '50', 10));
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 const storage = multer.memoryStorage();
-const upload = multer({ storage });
+const upload = multer({
+  storage,
+  limits: {
+    fileSize: MAX_UPLOAD_BYTES,
+  },
+});
 
 // Helper function to upload to R2
 const uploadToR2 = async (buffer, filename, mimetype) => {
@@ -208,13 +227,98 @@ const listR2KeysByPrefix = async (prefix) => {
   }
 };
 
+// Check if an object exists in R2 and return metadata (used for completion verification)
+const headObjectInR2 = async (key) => {
+  if (!key) return { exists: false, contentLength: 0, contentType: '', etag: '' };
+  try {
+    const res = await s3Client.send(new HeadObjectCommand({
+      Bucket: getBucketName(),
+      Key: key,
+    }));
+    return {
+      exists: true,
+      contentLength: Number(res.ContentLength || 0),
+      contentType: res.ContentType || '',
+      etag: res.ETag || '',
+    };
+  } catch (err) {
+    if (err?.name === 'NotFound' || err?.$metadata?.httpStatusCode === 404) {
+      return { exists: false, contentLength: 0, contentType: '', etag: '' };
+    }
+    throw err;
+  }
+};
+
+// Direct-to-R2 presigned PUT URL (short-lived, default 15 minutes)
+const getPresignedUploadUrl = async (key, contentType = 'application/octet-stream', expiresIn = 900) => {
+  const signingDate = await getSyncedR2Date();
+  const command = new PutObjectCommand({
+    Bucket: getBucketName(),
+    Key: key,
+    ContentType: contentType,
+  });
+  return await getSignedUrl(s3Client, command, { expiresIn, signingDate });
+};
+
+// Create R2 multipart upload for large files
+const createMultipartUploadInR2 = async (key, contentType = 'application/octet-stream') => {
+  const res = await s3Client.send(new CreateMultipartUploadCommand({
+    Bucket: getBucketName(),
+    Key: key,
+    ContentType: contentType,
+  }));
+  return res.UploadId;
+};
+
+// Presigned URL for uploading a single multipart chunk
+const getPresignedPartUrl = async (key, uploadId, partNumber, expiresIn = 900) => {
+  const signingDate = await getSyncedR2Date();
+  const command = new UploadPartCommand({
+    Bucket: getBucketName(),
+    Key: key,
+    UploadId: uploadId,
+    PartNumber: partNumber,
+  });
+  return await getSignedUrl(s3Client, command, { expiresIn, signingDate });
+};
+
+// Finalize R2 multipart upload
+const completeMultipartUploadInR2 = async (key, uploadId, parts) => {
+  const sortedParts = [...parts]
+    .map((p) => ({ PartNumber: Number(p.PartNumber || p.partNumber), ETag: String(p.ETag || p.etag) }))
+    .sort((a, b) => a.PartNumber - b.PartNumber);
+  return await s3Client.send(new CompleteMultipartUploadCommand({
+    Bucket: getBucketName(),
+    Key: key,
+    UploadId: uploadId,
+    MultipartUpload: { Parts: sortedParts },
+  }));
+};
+
+// Abort abandoned or failed R2 multipart upload
+const abortMultipartUploadInR2 = async (key, uploadId) => {
+  if (!key || !uploadId) return;
+  await s3Client.send(new AbortMultipartUploadCommand({
+    Bucket: getBucketName(),
+    Key: key,
+    UploadId: uploadId,
+  }));
+};
+
 module.exports = {
   upload,
   s3Client,
+  MAX_UPLOAD_BYTES,
   uploadToR2,
   uploadThumbnailToR2,
   getPresignedUrl,
   getPreviewPresignedUrl,
+  getPresignedUploadUrl,
+  createMultipartUploadInR2,
+  getPresignedPartUrl,
+  completeMultipartUploadInR2,
+  abortMultipartUploadInR2,
+  headObjectInR2,
   checkObjectExistsInR2,
   listR2KeysByPrefix,
   getThumbnailPresignedUrl,

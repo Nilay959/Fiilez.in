@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, Group, FileItem } from "../services/api";
+import { api, Group, FileItem, getUserInfo } from "../services/api";
 import { FileTable } from "../components/FileTable";
 import { PreviewModal, DeleteModal } from "../components/Modals";
 
@@ -15,9 +15,16 @@ export function SharedWithMePage({ groups, onNavigateUser }: SharedWithMePagePro
   const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
   const [deleteFileItem, setDeleteFileItem] = useState<FileItem | null>(null);
 
+  const userId = getUserInfo()?.id || getUserInfo()?._id || null;
   const { data: sharedFiles = [], isLoading } = useQuery({
-    queryKey: ["shared-with-me", selectedGroup],
+    queryKey: ["shared-with-me", userId, selectedGroup],
     queryFn: () => api.getSharedWithMe({ groupId: selectedGroup !== "all" ? selectedGroup : undefined }),
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: () => (typeof document !== "undefined" && document.hidden ? false : 10000),
+    refetchIntervalInBackground: false,
   });
 
   const deleteMutation = useMutation({

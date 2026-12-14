@@ -29,6 +29,16 @@ const fileSchema = new mongoose.Schema({
   thumbnailVersion: { type: Number, default: 1 },
   thumbnailGeneratedAt: { type: Date, default: null },
   thumbnailError: { type: String, default: '' },
+  // Direct-to-R2 upload lifecycle (missing on legacy records => treated as 'ready')
+  uploadStatus: {
+    type: String,
+    enum: ['pending', 'uploading', 'processing', 'ready', 'failed'],
+    default: 'ready',
+    index: true,
+  },
+  multipartUploadId: { type: String, default: '' },
+  uploadError: { type: String, default: '' },
+  uploadExpiresAt: { type: Date, default: null },
   // Backward compatibility fields
   spaceId: { type: String, default: '' },
   subjectId: { type: String, default: '' },
@@ -36,6 +46,7 @@ const fileSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 fileSchema.index({ groupId: 1, createdAt: -1 });
+fileSchema.index({ groupId: 1, uploadStatus: 1, createdAt: -1 });
 fileSchema.index({ uploadedBy: 1, createdAt: -1 });
 fileSchema.index({ thumbnailStatus: 1, createdAt: 1 });
 

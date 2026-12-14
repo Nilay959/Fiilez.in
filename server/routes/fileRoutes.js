@@ -1,4 +1,6 @@
 const express = require('express');
+const crypto = require('crypto');
+const mongoose = require('mongoose');
 const router = express.Router();
 const File = require('../models/File');
 const Group = require('../models/Group');
@@ -9,10 +11,17 @@ const mammoth = require('mammoth');
 const JSZip = require('jszip');
 const {
   upload,
+  MAX_UPLOAD_BYTES,
   uploadToR2,
   uploadThumbnailToR2,
   getPresignedUrl,
   getPreviewPresignedUrl,
+  getPresignedUploadUrl,
+  createMultipartUploadInR2,
+  getPresignedPartUrl,
+  completeMultipartUploadInR2,
+  abortMultipartUploadInR2,
+  headObjectInR2,
   checkObjectExistsInR2,
   listR2KeysByPrefix,
   getThumbnailPresignedUrl,
@@ -22,6 +31,70 @@ const {
 } = require('../services/storageService');
 const { classifyFileForThumbnail, generateThumbnailBuffer } = require('../services/thumbnailGenerator');
 const { enqueueThumbnailJob } = require('../services/thumbnailQueue');
+
+const MULTIPART_THRESHOLD_BYTES = Math.max(5, parseInt(process.env.MULTIPART_THRESHOLD_MB || '10', 10)) * 1024 * 1024;
+const MULTIPART_PART_SIZE_BYTES = Math.max(5, parseInt(process.env.MULTIPART_PART_SIZE_MB || '5', 10)) * 1024 * 1024;
+const PRESIGNED_UPLOAD_EXPIRES_SEC = Math.max(60, parseInt(process.env.PRESIGNED_UPLOAD_EXPIRES_SEC || '900', 10));
+
+// Backward-compatible filter: shows 'ready' uploads and all legacy records lacking uploadStatus
+const READY_FILE_FILTER = {
+  $or: [{ uploadStatus: 'ready' }, { uploadStatus: { $exists: false } }],
+};
+
+function setNoCacheHeaders(res) {
+  res.set({
+    'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+    Pragma: 'no-cache',
+    Expires: '0',
+    Vary: 'Authorization',
+  });
+}
+
+function addReadyFilter(query) {
+  if (!query.$and) query.$and = [];
+  query.$and.push(READY_FILE_FILTER);
+  return query;
+}
+
+function buildFileSort(sort) {
+  if (sort === 'oldest') return { createdAt: 1, _id: 1 };
+  if (sort === 'name') return { originalName: 1, _id: 1 };
+  if (sort === 'size') return { fileSize: -1, _id: -1 };
+  return { createdAt: -1, _id: -1 };
+}
+
+function validateMultipartParts(parts, expectedFileSize, partSizeBytes = MULTIPART_PART_SIZE_BYTES) {
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return { ok: false, message: 'Completed multipart upload parts are required' };
+  }
+  const expectedTotalParts = Math.ceil(expectedFileSize / partSizeBytes);
+  if (parts.length !== expectedTotalParts) {
+    return {
+      ok: false,
+      message: `Invalid part count: expected ${expectedTotalParts}, received ${parts.length}`,
+    };
+  }
+  const seen = new Set();
+  const normalized = [];
+  for (const part of parts) {
+    const partNumber = Number(part?.PartNumber ?? part?.partNumber);
+    const rawEtag = part?.ETag ?? part?.etag;
+    const etag = typeof rawEtag === 'string' ? rawEtag.trim() : '';
+    if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > expectedTotalParts) {
+      return { ok: false, message: `Invalid part number: ${part?.PartNumber ?? part?.partNumber}` };
+    }
+    if (seen.has(partNumber)) {
+      return { ok: false, message: `Duplicate part number: ${partNumber}` };
+    }
+    if (!etag || etag.length > 256) {
+      return { ok: false, message: `Missing or invalid ETag for part ${partNumber}` };
+    }
+    seen.add(partNumber);
+    normalized.push({ PartNumber: partNumber, ETag: etag });
+  }
+  normalized.sort((a, b) => a.PartNumber - b.PartNumber);
+  return { ok: true, parts: normalized };
+}
 
 async function generateAndPersistThumbnail(fileDoc, sourceBuffer, timeoutMs = 8000) {
   const version = fileDoc.thumbnailVersion || 1;
@@ -184,7 +257,327 @@ const formatFileSize = (bytes) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 };
 
-// 1. Upload file to a specific group (accepts optional client-generated WebP thumbnail)
+// 1a. Initialize direct-to-R2 upload (single presigned PUT or multipart for large files)
+router.post('/upload/init', requireAuth, async (req, res) => {
+  try {
+    const { groupId, fileName, fileSize, mimeType } = req.body || {};
+    const numericSize = Number(fileSize);
+
+    if (!groupId || !mongoose.Types.ObjectId.isValid(groupId)) {
+      return res.status(400).json({ message: 'Valid target group ID is required' });
+    }
+    if (!fileName || typeof fileName !== 'string' || !fileName.trim()) {
+      return res.status(400).json({ message: 'File name is required' });
+    }
+    if (!Number.isFinite(numericSize) || numericSize <= 0) {
+      return res.status(400).json({ message: 'Valid positive file size is required' });
+    }
+    if (numericSize > MAX_UPLOAD_BYTES) {
+      return res.status(413).json({
+        message: `File exceeds the maximum allowed upload size of ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB`,
+      });
+    }
+
+    const membership = await GroupMember.findOne({ userId: req.user.id, groupId }).lean();
+    if (!membership) {
+      return res.status(403).json({ message: 'You must be a member of this group to upload files' });
+    }
+
+    const group = await Group.findById(groupId).lean();
+    if (!group) return res.status(404).json({ message: 'Group not found' });
+
+    const safeFileName = fileName.trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 180);
+    const resolvedMime = (mimeType && typeof mimeType === 'string' ? mimeType.trim() : '') || 'application/octet-stream';
+    const storageKey = `groups/${groupId}/${Date.now()}-${crypto.randomUUID()}-${safeFileName}`;
+    const kind = classifyFileForThumbnail(fileName.trim(), resolvedMime);
+    const initialThumbStatus = kind === 'not_applicable' ? 'not_applicable' : 'pending';
+    const expiresAt = new Date(Date.now() + PRESIGNED_UPLOAD_EXPIRES_SEC * 1000);
+
+    const file = await File.create({
+      originalName: fileName.trim(),
+      storageKey,
+      fileSize: numericSize,
+      mimeType: resolvedMime,
+      uploadedBy: req.user.id,
+      groupId,
+      size: formatFileSize(numericSize),
+      thumbnailStatus: initialThumbStatus,
+      thumbnailVersion: 1,
+      uploadStatus: 'pending',
+      uploadExpiresAt: expiresAt,
+    });
+
+    if (numericSize >= MULTIPART_THRESHOLD_BYTES) {
+      const uploadId = await createMultipartUploadInR2(storageKey, resolvedMime);
+      const totalParts = Math.ceil(numericSize / MULTIPART_PART_SIZE_BYTES);
+      const partUrls = await Promise.all(
+        Array.from({ length: totalParts }, (_, i) => {
+          const partNumber = i + 1;
+          return getPresignedPartUrl(storageKey, uploadId, partNumber, PRESIGNED_UPLOAD_EXPIRES_SEC).then((url) => ({
+            partNumber,
+            url,
+          }));
+        })
+      );
+
+      file.uploadStatus = 'uploading';
+      file.multipartUploadId = uploadId;
+      await file.save();
+
+      return res.status(201).json({
+        mode: 'multipart',
+        fileId: file._id,
+        storageKey,
+        uploadId,
+        partSize: MULTIPART_PART_SIZE_BYTES,
+        totalParts,
+        partUrls,
+        requiredHeaders: { 'Content-Type': resolvedMime },
+        expiresIn: PRESIGNED_UPLOAD_EXPIRES_SEC,
+      });
+    }
+
+    const uploadUrl = await getPresignedUploadUrl(storageKey, resolvedMime, PRESIGNED_UPLOAD_EXPIRES_SEC);
+    file.uploadStatus = 'uploading';
+    await file.save();
+
+    return res.status(201).json({
+      mode: 'single',
+      fileId: file._id,
+      storageKey,
+      uploadUrl,
+      requiredHeaders: { 'Content-Type': resolvedMime },
+      expiresIn: PRESIGNED_UPLOAD_EXPIRES_SEC,
+    });
+  } catch (error) {
+    console.error('Upload init error:', error);
+    return res.status(500).json({ message: error.message || 'Failed to initialize upload' });
+  }
+});
+
+// 1b. Refresh presigned URLs for multipart parts (retries / long uploads)
+router.post('/upload/multipart/part-urls', requireAuth, async (req, res) => {
+  try {
+    const { fileId, partNumbers } = req.body || {};
+    if (!fileId || !mongoose.Types.ObjectId.isValid(fileId) || !Array.isArray(partNumbers) || partNumbers.length === 0) {
+      return res.status(400).json({ message: 'Valid fileId and partNumbers array are required' });
+    }
+
+    const file = await File.findById(fileId).lean();
+    if (!file) return res.status(404).json({ message: 'Upload record not found' });
+    if (String(file.uploadedBy) !== String(req.user.id)) {
+      return res.status(403).json({ message: 'You do not have permission to access this upload' });
+    }
+    if (!file.multipartUploadId || !['pending', 'uploading'].includes(file.uploadStatus)) {
+      return res.status(409).json({ message: 'Multipart upload is no longer active' });
+    }
+
+    const expectedTotalParts = Math.ceil(file.fileSize / MULTIPART_PART_SIZE_BYTES);
+    const uniqueParts = [...new Set(partNumbers.map((n) => Number(n)))].filter(
+      (n) => Number.isInteger(n) && n >= 1 && n <= expectedTotalParts
+    );
+    if (uniqueParts.length === 0) {
+      return res.status(400).json({ message: `Part numbers must be integers between 1 and ${expectedTotalParts}` });
+    }
+
+    const partUrls = await Promise.all(
+      uniqueParts.map(async (partNumber) => ({
+        partNumber,
+        url: await getPresignedPartUrl(file.storageKey, file.multipartUploadId, partNumber, PRESIGNED_UPLOAD_EXPIRES_SEC),
+      }))
+    );
+
+    return res.json({ partUrls, expiresIn: PRESIGNED_UPLOAD_EXPIRES_SEC });
+  } catch (error) {
+    console.error('Refresh multipart URLs error:', error);
+    return res.status(500).json({ message: error.message || 'Failed to refresh upload part URLs' });
+  }
+});
+
+// 1c. Idempotent direct-to-R2 upload completion (verifies object in R2 via HeadObject)
+router.post('/upload/complete', requireAuth, async (req, res) => {
+  try {
+    const { fileId, parts } = req.body || {};
+    if (!fileId || !mongoose.Types.ObjectId.isValid(fileId)) {
+      return res.status(400).json({ message: 'Valid fileId is required' });
+    }
+
+    const file = await File.findById(fileId);
+    if (!file) return res.status(404).json({ message: 'Upload record not found' });
+
+    // Ownership check: prevent users from completing other users' uploads
+    if (String(file.uploadedBy) !== String(req.user.id)) {
+      return res.status(403).json({ message: 'You do not have permission to complete this upload' });
+    }
+
+    // Idempotency: if already marked ready, return current populated file cleanly
+    if (file.uploadStatus === 'ready') {
+      const existingPopulated = await File.findById(file._id)
+        .populate('uploadedBy', 'name email avatar')
+        .populate('groupId', 'name inviteCode')
+        .lean();
+      let thumbnailUrl = null;
+      if (existingPopulated.thumbnailStatus === 'completed' && existingPopulated.thumbnailKey) {
+        thumbnailUrl = await getThumbnailPresignedUrl(existingPopulated.thumbnailKey).catch(() => null);
+      }
+      setNoCacheHeaders(res);
+      return res.status(200).json({
+        message: 'File upload already completed',
+        idempotent: true,
+        file: {
+          ...existingPopulated,
+          id: existingPopulated._id,
+          size: formatFileSize(existingPopulated.fileSize),
+          thumbnailUrl,
+        },
+      });
+    }
+
+    if (file.uploadStatus === 'failed') {
+      return res.status(409).json({ message: 'This upload was aborted or failed. Please upload again.' });
+    }
+
+    // Retry safety: if a prior attempt finalized R2 multipart but MongoDB save failed,
+    // HeadObject succeeds and we skip calling CompleteMultipartUpload again.
+    let head = await headObjectInR2(file.storageKey);
+
+    if (!head.exists && file.multipartUploadId) {
+      const validated = validateMultipartParts(parts, file.fileSize, MULTIPART_PART_SIZE_BYTES);
+      if (!validated.ok) {
+        return res.status(400).json({ message: validated.message });
+      }
+      await completeMultipartUploadInR2(file.storageKey, file.multipartUploadId, validated.parts);
+      head = await headObjectInR2(file.storageKey);
+    }
+
+    // Verify object actually exists in R2 before marking ready
+    if (!head.exists) {
+      return res.status(400).json({ message: 'Uploaded object not found in storage yet. Please retry.' });
+    }
+    if (head.contentLength <= 0 || head.contentLength !== file.fileSize) {
+      await deleteFromR2(file.storageKey).catch(() => {});
+      await File.updateOne(
+        { _id: file._id, uploadStatus: { $in: ['pending', 'uploading', 'processing'] } },
+        {
+          $set: {
+            uploadStatus: 'failed',
+            uploadError: `Uploaded size mismatch (expected ${file.fileSize}, got ${head.contentLength})`,
+            multipartUploadId: '',
+          },
+        }
+      );
+      return res.status(400).json({
+        message: `Uploaded file size (${head.contentLength} bytes) does not match expected size (${file.fileSize} bytes).`,
+      });
+    }
+    if (head.contentLength > MAX_UPLOAD_BYTES) {
+      await deleteFromR2(file.storageKey).catch(() => {});
+      await File.updateOne(
+        { _id: file._id, uploadStatus: { $in: ['pending', 'uploading', 'processing'] } },
+        {
+          $set: {
+            uploadStatus: 'failed',
+            uploadError: 'Uploaded object exceeded max size limit',
+            multipartUploadId: '',
+          },
+        }
+      );
+      return res.status(413).json({ message: 'Uploaded file exceeds the maximum allowed size' });
+    }
+
+    // Atomic transition to ready (prevents duplicate Activity records on concurrent completion calls)
+    const transitioned = await File.findOneAndUpdate(
+      { _id: file._id, uploadStatus: { $in: ['pending', 'uploading', 'processing'] } },
+      {
+        $set: {
+          uploadStatus: 'ready',
+          fileSize: head.contentLength,
+          size: formatFileSize(head.contentLength),
+          multipartUploadId: '',
+          uploadError: '',
+          uploadExpiresAt: null,
+        },
+      },
+      { returnDocument: 'after' }
+    );
+
+    if (transitioned) {
+      const group = await Group.findById(file.groupId).select('name').lean();
+      await Activity.create({
+        userId: req.user.id,
+        groupId: file.groupId,
+        fileId: file._id,
+        action: 'uploaded_file',
+        details: `Uploaded "${file.originalName}" to ${group?.name || 'group'}`,
+      }).catch(() => {});
+
+      if (!process.env.VERCEL && transitioned.thumbnailStatus === 'pending') {
+        enqueueThumbnailJob(transitioned._id);
+      }
+    }
+
+    const populated = await File.findById(file._id)
+      .populate('uploadedBy', 'name email avatar')
+      .populate('groupId', 'name inviteCode')
+      .lean();
+
+    let thumbnailUrl = null;
+    if (populated.thumbnailStatus === 'completed' && populated.thumbnailKey) {
+      thumbnailUrl = await getThumbnailPresignedUrl(populated.thumbnailKey).catch(() => null);
+    }
+
+    setNoCacheHeaders(res);
+    return res.status(200).json({
+      message: 'File uploaded successfully',
+      file: {
+        ...populated,
+        id: populated._id,
+        size: formatFileSize(populated.fileSize),
+        thumbnailUrl,
+      },
+    });
+  } catch (error) {
+    console.error('Upload complete error:', error);
+    return res.status(500).json({ message: error.message || 'Failed to finalize upload' });
+  }
+});
+
+// 1d. Abort abandoned or failed direct-to-R2 upload
+router.post('/upload/abort', requireAuth, async (req, res) => {
+  try {
+    const { fileId, reason } = req.body || {};
+    if (!fileId || !mongoose.Types.ObjectId.isValid(fileId)) {
+      return res.status(400).json({ message: 'Valid fileId is required' });
+    }
+
+    const file = await File.findById(fileId);
+    if (!file) return res.status(404).json({ message: 'Upload record not found' });
+    if (String(file.uploadedBy) !== String(req.user.id)) {
+      return res.status(403).json({ message: 'You do not have permission to abort this upload' });
+    }
+    if (file.uploadStatus === 'ready') {
+      return res.status(409).json({ message: 'Cannot abort a completed upload' });
+    }
+
+    if (file.multipartUploadId) {
+      await abortMultipartUploadInR2(file.storageKey, file.multipartUploadId).catch(() => {});
+    } else if (file.storageKey) {
+      await deleteFromR2(file.storageKey).catch(() => {});
+    }
+
+    file.uploadStatus = 'failed';
+    file.multipartUploadId = '';
+    file.uploadError = typeof reason === 'string' ? reason.slice(0, 240) : 'Aborted by client';
+    await file.save();
+
+    return res.json({ success: true, status: 'failed' });
+  } catch (error) {
+    console.error('Upload abort error:', error);
+    return res.status(500).json({ message: error.message || 'Failed to abort upload' });
+  }
+});
+
+// 1. Legacy server-proxied upload (kept for backward compatibility)
 router.post(
   '/upload',
   requireAuth,
@@ -240,6 +633,7 @@ router.post(
         size: formatFileSize(mainFile.size),
         thumbnailStatus: initialStatus,
         thumbnailVersion: 1,
+        uploadStatus: 'ready',
       });
 
       // If client-side browser worker supplied a valid WebP thumbnail, store it directly (0 server CPU!)
@@ -313,7 +707,8 @@ router.get('/group/:groupId', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'You are not a member of this group' });
     }
 
-    const query = { groupId };
+    const query = addReadyFilter({ groupId });
+    setNoCacheHeaders(res);
 
     if (q && q.trim()) {
       query.originalName = { $regex: q.trim(), $options: 'i' };
@@ -328,10 +723,7 @@ router.get('/group/:groupId', requireAuth, async (req, res) => {
       Object.assign(query, typeFilter);
     }
 
-    let sortOption = { createdAt: -1 };
-    if (sort === 'oldest') sortOption = { createdAt: 1 };
-    if (sort === 'name') sortOption = { originalName: 1 };
-    if (sort === 'size') sortOption = { fileSize: -1 };
+    const sortOption = buildFileSort(sort);
 
     const usePagination = paginated === 'true' || page !== undefined || limit !== undefined;
     const pageNum = Math.max(parseInt(page, 10) || 1, 1);
@@ -404,7 +796,8 @@ router.get('/', requireAuth, async (req, res) => {
       targetGroupIds = [groupId];
     }
 
-    const query = { groupId: { $in: targetGroupIds } };
+    const query = addReadyFilter({ groupId: { $in: targetGroupIds } });
+    setNoCacheHeaders(res);
 
     if (q && q.trim()) {
       query.originalName = { $regex: q.trim(), $options: 'i' };
@@ -415,10 +808,7 @@ router.get('/', requireAuth, async (req, res) => {
       Object.assign(query, typeFilter);
     }
 
-    let sortOption = { createdAt: -1 };
-    if (sort === 'oldest') sortOption = { createdAt: 1 };
-    if (sort === 'name') sortOption = { originalName: 1 };
-    if (sort === 'size') sortOption = { fileSize: -1 };
+    const sortOption = buildFileSort(sort);
 
     const files = await File.find(query)
       .populate('uploadedBy', 'name email avatar')
@@ -459,10 +849,11 @@ router.get('/my-uploads', requireAuth, async (req, res) => {
       targetGroupIds = [groupId];
     }
 
-    const query = {
+    const query = addReadyFilter({
       uploadedBy: req.user.id,
       groupId: { $in: targetGroupIds },
-    };
+    });
+    setNoCacheHeaders(res);
 
     if (q && q.trim()) {
       query.originalName = { $regex: q.trim(), $options: 'i' };
@@ -473,10 +864,7 @@ router.get('/my-uploads', requireAuth, async (req, res) => {
       Object.assign(query, typeFilter);
     }
 
-    let sortOption = { createdAt: -1 };
-    if (sort === 'oldest') sortOption = { createdAt: 1 };
-    if (sort === 'name') sortOption = { originalName: 1 };
-    if (sort === 'size') sortOption = { fileSize: -1 };
+    const sortOption = buildFileSort(sort);
 
     const files = await File.find(query)
       .populate('uploadedBy', 'name email avatar')
@@ -510,10 +898,11 @@ router.get('/shared-with-me', requireAuth, async (req, res) => {
       targetGroupIds = [groupId];
     }
 
-    const query = {
+    const query = addReadyFilter({
       uploadedBy: { $ne: req.user.id },
       groupId: { $in: targetGroupIds },
-    };
+    });
+    setNoCacheHeaders(res);
 
     if (q && q.trim()) {
       query.originalName = { $regex: q.trim(), $options: 'i' };
@@ -524,10 +913,7 @@ router.get('/shared-with-me', requireAuth, async (req, res) => {
       Object.assign(query, typeFilter);
     }
 
-    let sortOption = { createdAt: -1 };
-    if (sort === 'oldest') sortOption = { createdAt: 1 };
-    if (sort === 'name') sortOption = { originalName: 1 };
-    if (sort === 'size') sortOption = { fileSize: -1 };
+    const sortOption = buildFileSort(sort);
 
     const files = await File.find(query)
       .populate('uploadedBy', 'name email avatar')
