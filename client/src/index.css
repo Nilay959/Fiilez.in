@@ -219,8 +219,11 @@ button {
   --color-primary-soft: rgba(233, 106, 16, 0.12);
   --color-primary-border: rgba(233, 106, 16, 0.35);
 
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
   overflow: hidden;
   position: fixed;
   inset: 0;
@@ -232,6 +235,8 @@ button {
 
 .fileshare-three-panel-layout {
   display: flex;
+  flex: 1;
+  min-height: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -271,6 +276,7 @@ button {
 .layout-panel-center {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   height: 100%;
   background-color: transparent;
   display: flex;
@@ -806,6 +812,8 @@ button {
   position: relative;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   height: 100%;
   overflow: hidden;
   background-color: transparent;
@@ -1354,7 +1362,7 @@ button {
     flex-shrink: 0;
   }
   .workspace-files-scroll-area {
-    padding: 14px;
+    padding: 14px 14px 72px;
   }
   .workspace-file-grid {
     grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
@@ -1388,6 +1396,7 @@ button {
   position: relative;
   z-index: 1;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-anchor: auto;
   scrollbar-gutter: stable;
@@ -3458,7 +3467,11 @@ button {
     justify-content: center;
   }
   .workspace-files-scroll-area {
-    padding: 12px 12px 24px;
+    padding: 12px 12px calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  .workspace-load-more-sentinel {
+    padding: 18px 0 12px;
+    justify-content: center;
   }
   .preview-header {
     flex-direction: column;

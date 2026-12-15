@@ -368,10 +368,13 @@ export function GroupWorkspace({
   const CHUNK_ROWS = 4;
   const virtualMetrics = useMemo(() => {
     const isGrid = viewMode === "grid";
-    const horizontalPad = containerSize.width <= 768 ? 32 : 48;
-    const innerWidth = Math.max(235, containerSize.width - horizontalPad);
-    const cols = isGrid ? Math.max(1, Math.floor((innerWidth + 18) / (235 + 18))) : 1;
-    const rowHeight = isGrid ? 217 + 18 : 56;
+    const isCompact = containerSize.width > 0 && containerSize.width <= 768;
+    const horizontalPad = isCompact ? 24 : 48;
+    const minColWidth = isCompact ? 175 : 235;
+    const colGap = isCompact ? 12 : 18;
+    const innerWidth = Math.max(minColWidth, (containerSize.width || 360) - horizontalPad);
+    const cols = isGrid ? Math.max(1, Math.floor((innerWidth + colGap) / (minColWidth + colGap))) : 1;
+    const rowHeight = isGrid ? 217 + colGap : 56;
     const totalRows = Math.ceil(processedFiles.length / cols);
     const visibleRows = Math.max(1, Math.ceil((containerSize.height || 760) / rowHeight));
     const startRow = Math.max(0, Math.min(rowRange.startRow, Math.max(0, totalRows - 1)));
