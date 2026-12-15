@@ -32,7 +32,7 @@ const {
 const { classifyFileForThumbnail, generateThumbnailBuffer, generatePdfThumbnailFromUrl } = require('../services/thumbnailGenerator');
 const { enqueueThumbnailJob } = require('../services/thumbnailQueue');
 
-const MULTIPART_THRESHOLD_BYTES = Math.max(5, parseInt(process.env.MULTIPART_THRESHOLD_MB || '10', 10)) * 1024 * 1024;
+const MULTIPART_THRESHOLD_BYTES = Math.max(5, parseInt(process.env.MULTIPART_THRESHOLD_MB || '16', 10)) * 1024 * 1024;
 const MULTIPART_PART_SIZE_BYTES = Math.max(5, parseInt(process.env.MULTIPART_PART_SIZE_MB || '5', 10)) * 1024 * 1024;
 const PRESIGNED_UPLOAD_EXPIRES_SEC = Math.max(60, parseInt(process.env.PRESIGNED_UPLOAD_EXPIRES_SEC || '900', 10));
 
@@ -328,12 +328,13 @@ router.post('/upload/init', requireAuth, async (req, res) => {
       });
     }
 
-    const membership = await GroupMember.findOne({ userId: req.user.id, groupId }).lean();
+    const [membership, group] = await Promise.all([
+      GroupMember.findOne({ userId: req.user.id, groupId }).lean(),
+      Group.findById(groupId).select('_id name').lean(),
+    ]);
     if (!membership) {
       return res.status(403).json({ message: 'You must be a member of this group to upload files' });
     }
-
-    const group = await Group.findById(groupId).lean();
     if (!group) return res.status(404).json({ message: 'Group not found' });
 
     const safeFileName = fileName.trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 180);
@@ -487,16 +488,32 @@ router.post('/upload/complete', requireAuth, async (req, res) => {
       return res.status(409).json({ message: 'This upload was aborted or failed. Please upload again.' });
     }
 
-    // Retry safety: if a prior attempt finalized R2 multipart but MongoDB save failed,
-    // HeadObject succeeds and we skip calling CompleteMultipartUpload again.
-    let head = await headObjectInR2(file.storageKey);
-
-    if (!head.exists && file.multipartUploadId) {
+    // Avoid an expected-404 HeadObject on the happy path for multipart uploads.
+    // On retries where a prior attempt already finalized R2 multipart but MongoDB save failed,
+    // CompleteMultipartUpload throws and we fall back to HeadObject before failing.
+    let head = null;
+    if (file.multipartUploadId) {
       const validated = validateMultipartParts(parts, file.fileSize, MULTIPART_PART_SIZE_BYTES);
       if (!validated.ok) {
-        return res.status(400).json({ message: validated.message });
+        head = await headObjectInR2(file.storageKey);
+        if (!head.exists) {
+          return res.status(400).json({ message: validated.message });
+        }
+      } else {
+        try {
+          await completeMultipartUploadInR2(file.storageKey, file.multipartUploadId, validated.parts);
+        } catch (completeErr) {
+          const retryHead = await headObjectInR2(file.storageKey);
+          if (!retryHead.exists) {
+            throw completeErr;
+          }
+          head = retryHead;
+        }
       }
-      await completeMultipartUploadInR2(file.storageKey, file.multipartUploadId, validated.parts);
+    }
+
+    // Authoritative R2 verification before marking ready
+    if (!head) {
       head = await headObjectInR2(file.storageKey);
     }
 
@@ -551,25 +568,38 @@ router.post('/upload/complete', requireAuth, async (req, res) => {
       { returnDocument: 'after' }
     );
 
+    let populated = null;
     if (transitioned) {
-      const group = await Group.findById(file.groupId).select('name').lean();
-      await Activity.create({
-        userId: req.user.id,
-        groupId: file.groupId,
-        fileId: file._id,
-        action: 'uploaded_file',
-        details: `Uploaded "${file.originalName}" to ${group?.name || 'group'}`,
-      }).catch(() => {});
-
       if (!process.env.VERCEL && transitioned.thumbnailStatus === 'pending') {
         enqueueThumbnailJob(transitioned._id);
       }
-    }
 
-    const populated = await File.findById(file._id)
-      .populate('uploadedBy', 'name email avatar')
-      .populate('groupId', 'name inviteCode')
-      .lean();
+      const [populatedDoc] = await Promise.all([
+        File.findById(file._id)
+          .populate('uploadedBy', 'name email avatar')
+          .populate('groupId', 'name inviteCode')
+          .lean(),
+        Group.findById(file.groupId)
+          .select('name')
+          .lean()
+          .then((group) =>
+            Activity.create({
+              userId: req.user.id,
+              groupId: file.groupId,
+              fileId: file._id,
+              action: 'uploaded_file',
+              details: `Uploaded "${file.originalName}" to ${group?.name || 'group'}`,
+            })
+          )
+          .catch(() => {}),
+      ]);
+      populated = populatedDoc;
+    } else {
+      populated = await File.findById(file._id)
+        .populate('uploadedBy', 'name email avatar')
+        .populate('groupId', 'name inviteCode')
+        .lean();
+    }
 
     let thumbnailUrl = null;
     if (populated.thumbnailStatus === 'completed' && populated.thumbnailKey) {
