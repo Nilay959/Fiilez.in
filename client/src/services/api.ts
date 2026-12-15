@@ -582,7 +582,12 @@ export const api = {
     groupId: string,
     file: File,
     onProgress?: (percent: number, stage: 'authorizing' | 'uploading' | 'completing') => void,
-    options?: { partConcurrency?: number; maxPartRetries?: number }
+    options?: {
+      partConcurrency?: number;
+      maxPartRetries?: number;
+      signal?: AbortSignal;
+      onInitialized?: (info: { fileId: string; mode: 'single' | 'multipart' }) => void;
+    }
   ): Promise<{
     message: string;
     file: FileItem;
@@ -591,13 +596,23 @@ export const api = {
     const totalStart = performance.now();
     const partConcurrency = Math.max(1, Math.min(6, options?.partConcurrency ?? 3));
     const maxPartRetries = Math.max(1, Math.min(5, options?.maxPartRetries ?? 3));
+    const signal = options?.signal;
     const resolvedMime = file.type || 'application/octet-stream';
+
+    const createAbortError = () => {
+      const err: any = new Error('Upload cancelled');
+      err.name = 'AbortError';
+      return err;
+    };
+
+    if (signal?.aborted) throw createAbortError();
 
     onProgress?.(0, 'authorizing');
     const authStart = performance.now();
     const initRes = await fetch(`${API_URL}/files/upload/init`, {
       method: 'POST',
       headers: getHeaders(),
+      signal,
       body: JSON.stringify({
         groupId,
         fileName: file.name,
@@ -609,6 +624,9 @@ export const api = {
     const initData = await initRes.json();
     const authMs = Math.round(performance.now() - authStart);
 
+    // Notify caller right after session creation so the upload modal can close immediately
+    options?.onInitialized?.({ fileId: initData.fileId, mode: initData.mode });
+
     const putWithProgress = (
       url: string,
       body: Blob,
@@ -616,7 +634,23 @@ export const api = {
       onBytes: (loaded: number) => void
     ): Promise<{ etag: string; status: number }> =>
       new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(createAbortError());
+          return;
+        }
         const xhr = new XMLHttpRequest();
+        const handleAbort = () => {
+          try {
+            xhr.abort();
+          } catch {
+            // ignore
+          }
+        };
+        signal?.addEventListener('abort', handleAbort, { once: true });
+        const cleanup = () => {
+          signal?.removeEventListener('abort', handleAbort);
+        };
+
         xhr.open('PUT', url, true);
         if (contentType) {
           xhr.setRequestHeader('Content-Type', contentType);
@@ -625,6 +659,7 @@ export const api = {
           if (evt.lengthComputable) onBytes(evt.loaded);
         };
         xhr.onload = () => {
+          cleanup();
           if (xhr.status >= 200 && xhr.status < 300) {
             const etag = xhr.getResponseHeader('ETag') || xhr.getResponseHeader('etag') || '';
             resolve({ etag, status: xhr.status });
@@ -634,8 +669,14 @@ export const api = {
             reject(err);
           }
         };
-        xhr.onerror = () => reject(new Error('Network error during direct storage upload'));
-        xhr.onabort = () => reject(new Error('Upload aborted'));
+        xhr.onerror = () => {
+          cleanup();
+          reject(new Error('Network error during direct storage upload'));
+        };
+        xhr.onabort = () => {
+          cleanup();
+          reject(createAbortError());
+        };
         xhr.send(body);
       });
 
@@ -713,6 +754,9 @@ export const api = {
                 partLoaded[idx] = 0;
                 emitTotal();
                 // Refresh URL on 403 (expired signature)
+                if (signal?.aborted || err?.name === 'AbortError') {
+                  throw err;
+                }
                 if (err?.status === 403) {
                   urlMap.delete(partNumber);
                 }

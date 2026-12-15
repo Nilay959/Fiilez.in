@@ -1,11 +1,13 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const File = require('../models/File');
-const { getObjectBufferFromR2, uploadThumbnailToR2 } = require('../services/storageService');
-const { classifyFileForThumbnail, generateThumbnailBuffer } = require('../services/thumbnailGenerator');
+const { getObjectBufferFromR2, getPresignedUrl, uploadThumbnailToR2 } = require('../services/storageService');
+const { classifyFileForThumbnail, generateThumbnailBuffer, generatePdfThumbnailFromUrl } = require('../services/thumbnailGenerator');
 
 const MAX_CONCURRENCY = 2;
 const MAX_RETRIES = 2;
+const STALE_PROCESSING_MS = 2 * 60 * 1000;
+const LARGE_PDF_RANGE_THRESHOLD_BYTES = 25 * 1024 * 1024;
 
 const pendingQueue = [];
 const activeOrQueuedIds = new Set();
@@ -53,9 +55,20 @@ async function processJob(job) {
       return;
     }
 
-    // Download original bytes from R2 (bounded to 50 MB max)
-    const buffer = await getObjectBufferFromR2(file.storageKey, 50 * 1024 * 1024);
-    const thumbBuffer = await generateThumbnailBuffer(buffer, file.originalName, file.mimeType);
+    const startedAt = Date.now();
+    let thumbBuffer = null;
+    if (kind === 'pdf' && (file.fileSize || 0) > LARGE_PDF_RANGE_THRESHOLD_BYTES) {
+      const signedUrl = await getPresignedUrl(file.storageKey, file.originalName, file.mimeType);
+      thumbBuffer = await generatePdfThumbnailFromUrl(signedUrl);
+    } else {
+      // Download original bytes from R2 (bounded to 25 MB max for non-range paths)
+      const buffer = await getObjectBufferFromR2(file.storageKey, 25 * 1024 * 1024);
+      thumbBuffer = await generateThumbnailBuffer(buffer, file.originalName, file.mimeType);
+    }
+    const durationMs = Date.now() - startedAt;
+    if (durationMs > 3000) {
+      console.log(`[ThumbnailWorker] fileId=${file._id} kind=${kind} size=${file.fileSize} durationMs=${durationMs}`);
+    }
 
     if (!thumbBuffer) {
       await File.updateOne(
@@ -83,7 +96,11 @@ async function processJob(job) {
     );
   } catch (error) {
     const errMsg = (error && error.message ? error.message : 'Thumbnail generation failed').slice(0, 240);
-    if (attempt < MAX_RETRIES) {
+    const isPermanent = /InvalidPDF|PasswordException|FormatError|exceeds maximum size|corrupt/i.test(
+      `${error?.name || ''} ${errMsg}`
+    );
+    console.warn(`[ThumbnailWorker] Failed fileId=${fileId} attempt=${attempt} permanent=${isPermanent}: ${errMsg}`);
+    if (!isPermanent && attempt < MAX_RETRIES) {
       const delayMs = 2000 * Math.pow(3, attempt);
       await File.updateOne(
         { _id: fileId },
@@ -128,9 +145,17 @@ function enqueueJob(fileId, attempt = 0) {
 async function recoverPendingJobs() {
   try {
     await connectDatabase();
+    const staleCutoff = new Date(Date.now() - STALE_PROCESSING_MS);
     const stale = await File.find({
       $or: [{ thumbnailKey: '' }, { thumbnailKey: { $exists: false } }],
-      thumbnailStatus: { $in: ['pending', 'processing'] },
+      $and: [
+        {
+          $or: [
+            { thumbnailStatus: 'pending' },
+            { thumbnailStatus: 'processing', updatedAt: { $lt: staleCutoff } },
+          ],
+        },
+      ],
     })
       .select('_id thumbnailStatus')
       .limit(50)

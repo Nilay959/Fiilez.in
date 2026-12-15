@@ -3,7 +3,7 @@
 const TARGET_W = 320;
 const TARGET_H = 220;
 const WEBP_QUALITY = 0.82;
-const GENERATION_TIMEOUT_MS = 7000;
+const GENERATION_TIMEOUT_MS = 12000;
 
 let imageWorker: Worker | null = null;
 
@@ -35,11 +35,11 @@ async function generateImageThumbInBrowser(file: File): Promise<Blob | null> {
     });
   }
 
-  // Fallback for browsers without OffscreenCanvas in workers
-  const bitmap = await createImageBitmap(file);
+  // Fallback for browsers without OffscreenCanvas in workers (respect mobile EXIF orientation)
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const canvas = document.createElement("canvas");
   try {
     const scale = Math.min(TARGET_W / bitmap.width, TARGET_H / bitmap.height, 1);
-    const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const ctx = canvas.getContext("2d");
@@ -48,6 +48,8 @@ async function generateImageThumbInBrowser(file: File): Promise<Blob | null> {
     return await new Promise((res) => canvas.toBlob(res, "image/webp", WEBP_QUALITY));
   } finally {
     bitmap.close();
+    canvas.width = 0;
+    canvas.height = 0;
   }
 }
 
@@ -58,19 +60,26 @@ async function generatePdfThumbInBrowser(file: File): Promise<Blob | null> {
     import.meta.url
   ).toString();
 
-  const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) });
-  const pdf = await loadingTask.promise;
+  // Stream page 1 via object URL range reads instead of copying entire 40-50 MB PDFs into RAM
+  const objectUrl = URL.createObjectURL(file);
+  const loadingTask = pdfjs.getDocument({
+    url: objectUrl,
+    rangeChunkSize: 65536,
+    disableAutoFetch: true,
+    disableStream: true,
+    stopAtErrors: true,
+  });
+  const canvas = document.createElement("canvas");
 
   try {
+    const pdf = await loadingTask.promise;
     const page = await pdf.getPage(1);
     const baseViewport = page.getViewport({ scale: 1 });
     const scale = Math.min(TARGET_W / baseViewport.width, TARGET_H / baseViewport.height, 2);
     const viewport = page.getViewport({ scale: Math.max(scale, 0.4) });
 
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
+    canvas.width = Math.min(1280, Math.ceil(viewport.width));
+    canvas.height = Math.min(1280, Math.ceil(viewport.height));
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
@@ -80,7 +89,10 @@ async function generatePdfThumbInBrowser(file: File): Promise<Blob | null> {
     await page.render({ canvasContext: ctx, viewport, canvas }).promise;
     return await new Promise((res) => canvas.toBlob(res, "image/webp", WEBP_QUALITY));
   } finally {
-    await loadingTask.destroy();
+    await loadingTask.destroy().catch(() => {});
+    URL.revokeObjectURL(objectUrl);
+    canvas.width = 0;
+    canvas.height = 0;
   }
 }
 

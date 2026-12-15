@@ -29,7 +29,7 @@ const {
   getObjectStreamFromR2,
   deleteFromR2,
 } = require('../services/storageService');
-const { classifyFileForThumbnail, generateThumbnailBuffer } = require('../services/thumbnailGenerator');
+const { classifyFileForThumbnail, generateThumbnailBuffer, generatePdfThumbnailFromUrl } = require('../services/thumbnailGenerator');
 const { enqueueThumbnailJob } = require('../services/thumbnailQueue');
 
 const MULTIPART_THRESHOLD_BYTES = Math.max(5, parseInt(process.env.MULTIPART_THRESHOLD_MB || '10', 10)) * 1024 * 1024;
@@ -1236,21 +1236,105 @@ router.get('/:id/thumbnail', requireAuth, async (req, res) => {
       }
 
       if (process.env.VERCEL && file.storageKey) {
-        try {
-          const sourceBuffer = await getObjectBufferFromR2(file.storageKey, 25 * 1024 * 1024);
-          const generated = await generateAndPersistThumbnail(file, sourceBuffer);
-          resolvedThumbnailKey = file.thumbnailKey;
-          resolvedThumbnailStatus = file.thumbnailStatus;
-          if (resolvedThumbnailStatus !== 'completed' || !resolvedThumbnailKey) {
-            return res.status(202).json({
-              thumbnailStatus: resolvedThumbnailStatus,
-              thumbnailUrl: null,
-            });
-          }
-        } catch (onDemandErr) {
-          console.warn('[On-Demand Thumbnail] Failed:', onDemandErr.message);
+        const STALE_PROC_MS = 2 * 60 * 1000;
+        const staleCutoff = new Date(Date.now() - STALE_PROC_MS);
+        const claimed = await File.findOneAndUpdate(
+          {
+            _id: file._id,
+            $or: [{ thumbnailKey: '' }, { thumbnailKey: { $exists: false } }],
+            $and: [
+              {
+                $or: [
+                  { thumbnailStatus: { $in: ['pending', 'failed'] } },
+                  { thumbnailStatus: 'processing', updatedAt: { $lt: staleCutoff } },
+                ],
+              },
+            ],
+          },
+          { $set: { thumbnailStatus: 'processing', thumbnailError: '' } },
+          { returnDocument: 'after' }
+        );
+
+        if (!claimed) {
           return res.status(202).json({
             thumbnailStatus: resolvedThumbnailStatus,
+            thumbnailUrl: null,
+          });
+        }
+
+        try {
+          const kind = classifyFileForThumbnail(claimed.originalName, claimed.mimeType);
+          const version = claimed.thumbnailVersion || 1;
+          let thumbBuffer = null;
+
+          if (kind === 'pdf' && (claimed.fileSize || 0) > 25 * 1024 * 1024) {
+            const signedUrl = await getPresignedUrl(claimed.storageKey, claimed.originalName, claimed.mimeType);
+            const task = generatePdfThumbnailFromUrl(signedUrl);
+            const timeout = new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('Thumbnail generation timed out')), 12000)
+            );
+            thumbBuffer = await Promise.race([task, timeout]);
+          } else {
+            const sourceBuffer = await getObjectBufferFromR2(claimed.storageKey, 25 * 1024 * 1024);
+            const generated = await generateAndPersistThumbnail(claimed, sourceBuffer, 10000);
+            resolvedThumbnailKey = claimed.thumbnailKey;
+            resolvedThumbnailStatus = claimed.thumbnailStatus;
+            if (resolvedThumbnailStatus !== 'completed' || !resolvedThumbnailKey) {
+              return res.status(202).json({
+                thumbnailStatus: resolvedThumbnailStatus,
+                thumbnailUrl: null,
+              });
+            }
+            thumbBuffer = generated.thumbBuffer;
+          }
+
+          if (kind === 'pdf' && (claimed.fileSize || 0) > 25 * 1024 * 1024) {
+            if (!thumbBuffer) {
+              await File.updateOne(
+                { _id: claimed._id },
+                { $set: { thumbnailStatus: 'not_applicable', thumbnailError: '' } }
+              );
+              return res.status(202).json({
+                thumbnailStatus: 'not_applicable',
+                thumbnailUrl: null,
+              });
+            }
+            const thumbnailKey = `thumbnails/${claimed.groupId}/${claimed._id}-v${version}.webp`;
+            await uploadThumbnailToR2(thumbBuffer, thumbnailKey);
+            await File.updateOne(
+              { _id: claimed._id },
+              {
+                $set: {
+                  thumbnailKey,
+                  thumbnailStatus: 'completed',
+                  thumbnailVersion: version,
+                  thumbnailGeneratedAt: new Date(),
+                  thumbnailError: '',
+                },
+              }
+            );
+            resolvedThumbnailKey = thumbnailKey;
+            resolvedThumbnailStatus = 'completed';
+          }
+        } catch (onDemandErr) {
+          const errMsg = (onDemandErr?.message || 'On-demand thumbnail failed').slice(0, 240);
+          const isPermanent = /InvalidPDF|PasswordException|FormatError|exceeds maximum size|corrupt/i.test(
+            `${onDemandErr?.name || ''} ${errMsg}`
+          );
+          console.warn(
+            `[On-Demand Thumbnail] fileId=${claimed._id} mime=${claimed.mimeType} size=${claimed.fileSize} permanent=${isPermanent}: ${errMsg}`
+          );
+          await File.updateOne(
+            { _id: claimed._id },
+            {
+              $set: {
+                thumbnailStatus: isPermanent ? 'failed' : 'pending',
+                thumbnailError: errMsg,
+              },
+            }
+          ).catch(() => {});
+          return res.status(202).json({
+            thumbnailStatus: isPermanent ? 'failed' : 'pending',
             thumbnailUrl: null,
           });
         }

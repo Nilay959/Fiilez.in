@@ -13,6 +13,7 @@ import { PublicPageView, PublicPageRoute } from "./pages/PublicPages";
 import { FeedbackPage } from "./pages/FeedbackPage";
 import { FeedbackWidget } from "./components/FeedbackWidget";
 import { ToastProvider, useToast } from "./components/Toast/ToastContext";
+import { UploadProvider } from "./components/Upload/UploadContext";
 
 // Authenticated Application Components
 import WaveBackground from "./components/WaveBackground";
@@ -1263,7 +1264,9 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <AppContent />
+        <UploadProvider>
+          <AppContent />
+        </UploadProvider>
       </ToastProvider>
     </QueryClientProvider>
   );

@@ -100,6 +100,45 @@ async function getPdfjs() {
   return cachedPdfjs;
 }
 
+const MAX_CANVAS_DIM = 1280;
+
+async function renderPdfTaskToWebp(loadingTask) {
+  let canvas = null;
+  try {
+    const pdf = await loadingTask.promise;
+    const page = await pdf.getPage(1);
+    const baseViewport = page.getViewport({ scale: 1 });
+    // Render at 2x target for crisp text before sharp downscale, bounded by MAX_CANVAS_DIM
+    const scale = Math.min(
+      (THUMB_WIDTH * 2) / Math.max(1, baseViewport.width),
+      (THUMB_HEIGHT * 2) / Math.max(1, baseViewport.height),
+      2.0
+    );
+    const viewport = page.getViewport({ scale: Math.max(scale, 0.35) });
+    const w = Math.min(MAX_CANVAS_DIM, Math.max(1, Math.ceil(viewport.width)));
+    const h = Math.min(MAX_CANVAS_DIM, Math.max(1, Math.ceil(viewport.height)));
+    canvas = createCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const pngBuffer = canvas.toBuffer('image/png');
+
+    return sharp(pngBuffer, { limitInputPixels: 16_000_000 })
+      .resize(THUMB_WIDTH, THUMB_HEIGHT, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: WEBP_QUALITY })
+      .toBuffer();
+  } finally {
+    await loadingTask.destroy().catch(() => {});
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
 /**
  * Render page 1 of a PDF buffer into a 320x220 WebP thumbnail.
  */
@@ -109,35 +148,29 @@ async function generatePdfThumbnail(buffer) {
     data: new Uint8Array(buffer),
     useSystemFonts: true,
     disableFontFace: true,
+    stopAtErrors: true,
     verbosity: 0,
   });
-  const pdf = await loadingTask.promise;
-  try {
-    const page = await pdf.getPage(1);
-    const baseViewport = page.getViewport({ scale: 1 });
-    // Render at 2x target for crisp text before sharp downscale
-    const scale = Math.min(
-      (THUMB_WIDTH * 2) / baseViewport.width,
-      (THUMB_HEIGHT * 2) / baseViewport.height,
-      2.0
-    );
-    const viewport = page.getViewport({ scale: Math.max(scale, 0.5) });
-    const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-    const ctx = canvas.getContext('2d');
+  return renderPdfTaskToWebp(loadingTask);
+}
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    await page.render({ canvasContext: ctx, viewport }).promise;
-    const pngBuffer = canvas.toBuffer('image/png');
-
-    return sharp(pngBuffer)
-      .resize(THUMB_WIDTH, THUMB_HEIGHT, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: WEBP_QUALITY })
-      .toBuffer();
-  } finally {
-    await loadingTask.destroy();
-  }
+/**
+ * Memory-safe range-streaming PDF thumbnail generator for large PDFs (>25 MB).
+ * Downloads only the xref table and page 1 objects via HTTP Range requests.
+ */
+async function generatePdfThumbnailFromUrl(url) {
+  const pdfjs = await getPdfjs();
+  const loadingTask = pdfjs.getDocument({
+    url,
+    rangeChunkSize: 65536,
+    disableAutoFetch: true,
+    disableStream: true,
+    useSystemFonts: true,
+    disableFontFace: true,
+    stopAtErrors: true,
+    verbosity: 0,
+  });
+  return renderPdfTaskToWebp(loadingTask);
 }
 
 /**
@@ -273,6 +306,7 @@ async function generateThumbnailBuffer(buffer, originalName, mimeType) {
 module.exports = {
   classifyFileForThumbnail,
   generateThumbnailBuffer,
+  generatePdfThumbnailFromUrl,
   THUMB_WIDTH,
   THUMB_HEIGHT,
 };

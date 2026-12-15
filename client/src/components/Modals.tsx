@@ -6,6 +6,7 @@ import { Group, FileItem, User, ActivityItem, api, getAuthToken, getUserInfo } f
 import { generateClientThumbnail } from "../utils/clientThumbnail";
 import { saveCachedThumbnailBlob } from "../utils/thumbnailCache";
 import { useToast } from "./Toast/ToastContext";
+import { useUploads } from "./Upload/UploadContext";
 
 // 1. Create Group Modal
 export function CreateGroupModal({
@@ -311,6 +312,7 @@ export function UploadModal({
   const [error, setError] = useState("");
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { startUpload } = useUploads();
 
   useEffect(() => {
     if (isOpen) {
@@ -344,6 +346,7 @@ export function UploadModal({
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     const targetId = groupId || defaultGroupId || targetGroup?.id || (targetGroup as any)?._id;
     if (!targetId) {
       setError("Please choose a target group");
@@ -357,73 +360,18 @@ export function UploadModal({
     setLoading(true);
     setError("");
     const uploadingFile = file;
-    const toastId = showToast({
-      type: "loading",
-      title: "Uploading your document",
-      message: `Uploading "${uploadingFile.name}"...`,
-      duration: 0,
-    });
     try {
-      const uploadRes = await api.uploadFileDirect(targetId, uploadingFile, (pct, stage) => {
-        const label =
-          stage === "authorizing"
-            ? `Preparing "${uploadingFile.name}"...`
-            : stage === "completing"
-            ? `Finalizing "${uploadingFile.name}"...`
-            : `Uploading "${uploadingFile.name}" (${pct}%)`;
-        updateToast(toastId, {
-          type: "loading",
-          title: "Uploading your document",
-          message: label,
-          duration: 0,
-        });
-      });
-
-      const uploadedId = uploadRes?.file?.id || uploadRes?.file?._id;
-      const activeUserId = getUserInfo()?.id || getUserInfo()?._id;
-
-      // Immediately show the file and close the modal — never block on thumbnail generation!
-      updateToast(toastId, {
-        type: "success",
-        title: "File uploaded",
-        message: `"${uploadingFile.name}" is now available in the group.`,
+      // Resolves as soon as /upload/init succeeds (or queues safely) so modal closes immediately.
+      // Actual R2 transfer, progress tracking, completion, and thumbnail run inside UploadProvider.
+      await startUpload(targetId, uploadingFile, {
+        groupName: activeGroup?.name,
+        onSuccess,
       });
       setFile(null);
-      onSuccess(uploadRes?.file, targetId);
       onClose();
-
-      // Generate & upload client-side WebP thumbnail asynchronously in the background
-      if (uploadedId && activeUserId) {
-        void (async () => {
-          try {
-            const thumbnailBlob = await generateClientThumbnail(uploadingFile);
-            if (!thumbnailBlob) return;
-            await api.uploadThumbnail(uploadedId, thumbnailBlob);
-            await saveCachedThumbnailBlob(
-              activeUserId,
-              uploadedId,
-              uploadRes.file.thumbnailVersion || 1,
-              thumbnailBlob
-            );
-          } catch {
-            // Non-fatal: server on-demand thumbnail fallback covers any missed client thumbnail
-          }
-        })();
-      }
     } catch (err: any) {
-      const msg = err.message || "Failed to upload file";
-      setError(msg);
-      updateToast(toastId, {
-        type: "error",
-        title: "File upload failed",
-        message: msg,
-        action: {
-          label: "Retry",
-          onClick: () => {
-            handleUpload({ preventDefault: () => {} } as React.FormEvent);
-          },
-        },
-      });
+      // Stay open only when validation or session initialization fails
+      setError(err?.message || "Failed to start upload");
     } finally {
       setLoading(false);
     }
