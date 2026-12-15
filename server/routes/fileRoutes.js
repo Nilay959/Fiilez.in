@@ -138,9 +138,42 @@ async function generateAndPersistThumbnail(fileDoc, sourceBuffer, timeoutMs = 80
 const groupSyncTimestamps = new Map();
 const GROUP_SYNC_TTL_MS = 60_000; // 60s throttle for background R2 orphan sync
 
+const ORPHAN_GRACE_PERIOD_MS = 5 * 60 * 1000; // 5-minute safety window before orphan deletion
+
+function buildEligibleOrphanFilter(groupId, nowMs = Date.now()) {
+  const graceCutoff = new Date(nowMs - ORPHAN_GRACE_PERIOD_MS);
+  return {
+    groupId: String(groupId),
+    $or: [
+      { uploadStatus: 'ready' },
+      { uploadStatus: { $exists: false } },
+      { uploadStatus: null },
+    ],
+    createdAt: { $lt: graceCutoff },
+    updatedAt: { $lt: graceCutoff },
+  };
+}
+
+/**
+ * Safely deletes a single File record (and its thumbnail) only if it is eligible for orphan
+ * cleanup at deletion time. Active uploads and recent/timestamp-less records are never deleted.
+ */
+async function pruneSingleOrphanIfEligible(file) {
+  const gid = file.groupId?._id || file.groupId;
+  const result = await File.deleteOne({
+    _id: file._id,
+    ...buildEligibleOrphanFilter(gid),
+  });
+  if (result?.deletedCount === 1 && file.thumbnailKey) {
+    deleteFromR2(file.thumbnailKey).catch(() => {});
+  }
+  return result?.deletedCount === 1;
+}
+
 /**
  * Reconciles MongoDB File records for a group against Cloudflare R2 in a single ListObjectsV2 call.
- * Removes orphaned DB records (and orphaned thumbnails) if files were manually deleted from R2.
+ * Only completed ('ready') and legacy records without uploadStatus older than ORPHAN_GRACE_PERIOD_MS
+ * are eligible for orphan cleanup. Active uploads ('pending', 'uploading', 'processing') are never deleted.
  */
 async function syncGroupFilesWithR2(groupId, force = false) {
   const gid = String(groupId);
@@ -154,7 +187,9 @@ async function syncGroupFilesWithR2(groupId, force = false) {
   const r2Keys = await listR2KeysByPrefix(`groups/${gid}/`);
   if (!r2Keys) return; // Transient R2 error: do not prune
 
-  const dbFiles = await File.find({ groupId: gid })
+  const eligibleOrphanFilter = buildEligibleOrphanFilter(gid, now);
+
+  const dbFiles = await File.find(eligibleOrphanFilter)
     .select('_id storageKey thumbnailKey')
     .lean();
 
@@ -162,11 +197,26 @@ async function syncGroupFilesWithR2(groupId, force = false) {
   if (orphaned.length === 0) return;
 
   const orphanedIds = orphaned.map((f) => f._id);
-  await File.deleteMany({ _id: { $in: orphanedIds } });
+  // Re-apply the exact status and grace-period guards inside deleteMany so any record
+  // transitioning to 'ready' or modified mid-sync cannot be deleted.
+  const deleteResult = await File.deleteMany({
+    _id: { $in: orphanedIds },
+    ...eligibleOrphanFilter,
+  });
 
-  // Clean up any leftover thumbnails in R2 for the orphaned records
+  if (!deleteResult?.deletedCount) return;
+
+  // If fewer records were deleted than selected, skip thumbnails for any surviving records.
+  let survivedIds = new Set();
+  if (deleteResult.deletedCount < orphaned.length) {
+    const stillPresent = await File.find({ _id: { $in: orphanedIds } })
+      .select('_id')
+      .lean();
+    survivedIds = new Set(stillPresent.map((d) => String(d._id)));
+  }
+
   for (const item of orphaned) {
-    if (item.thumbnailKey) {
+    if (item.thumbnailKey && !survivedIds.has(String(item._id))) {
       deleteFromR2(item.thumbnailKey).catch(() => {});
     }
   }
@@ -953,10 +1003,12 @@ router.get('/:id/download', requireAuth, async (req, res) => {
 
     const exists = await checkObjectExistsInR2(file.storageKey);
     if (!exists) {
-      await File.deleteOne({ _id: file._id });
-      if (file.thumbnailKey) deleteFromR2(file.thumbnailKey).catch(() => {});
-      groupSyncTimestamps.delete(String(file.groupId));
-      return res.status(404).json({ message: 'This file was removed from cloud storage and has been synced.' });
+      const pruned = await pruneSingleOrphanIfEligible(file);
+      if (pruned) {
+        groupSyncTimestamps.delete(String(file.groupId));
+        return res.status(404).json({ message: 'This file was removed from cloud storage and has been synced.' });
+      }
+      return res.status(409).json({ message: 'This file is still uploading or temporarily unavailable in storage.' });
     }
 
     const downloadUrl = await getPresignedUrl(file.storageKey, file.originalName, file.mimeType);
@@ -997,15 +1049,20 @@ router.get('/:id/preview', requireAuth, async (req, res) => {
       return res.status(403).json({ message: 'You do not have permission to preview this file' });
     }
 
-    // Verify object exists in R2 before returning a presigned URL; auto-prune if manually deleted
+    // Verify object exists in R2 before returning a presigned URL; auto-prune only eligible orphans
     const exists = await checkObjectExistsInR2(file.storageKey);
     if (!exists) {
-      await File.deleteOne({ _id: file._id });
-      if (file.thumbnailKey) deleteFromR2(file.thumbnailKey).catch(() => {});
-      groupSyncTimestamps.delete(String(groupId));
-      return res.status(404).json({
-        message: 'This file was removed from cloud storage and has been synced.',
-        removed: true,
+      const pruned = await pruneSingleOrphanIfEligible(file);
+      if (pruned) {
+        groupSyncTimestamps.delete(String(groupId));
+        return res.status(404).json({
+          message: 'This file was removed from cloud storage and has been synced.',
+          removed: true,
+        });
+      }
+      return res.status(409).json({
+        message: 'This file is still uploading or temporarily unavailable in storage.',
+        removed: false,
       });
     }
 
