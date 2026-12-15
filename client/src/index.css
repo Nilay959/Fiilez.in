@@ -13955,125 +13955,158 @@ button {
 }
 
 /* ==========================================================================
-   Floating Google Drive-Style Upload Progress Panel
+   Seamless Google Drive-Style Upload Notification Panel
    ========================================================================== */
+@keyframes uploadPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes uploadCheckIn {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .upload-panel {
   position: fixed;
-  right: 22px;
-  bottom: 84px;
+  right: 86px;
+  bottom: 22px;
   z-index: 900;
-  width: 340px;
-  max-width: calc(100vw - 32px);
+  width: 400px;
+  max-width: calc(100vw - 110px);
   background: #141414;
-  border: 1px solid #303030;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  border: 1px solid #262626;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
   overflow: hidden;
   color: #ffffff;
+  animation: uploadPanelIn 0.18s ease-out;
 }
 
 .upload-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
-  background: #1a1a1a;
-  border-bottom: 1px solid #2a2a2a;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #1c1c1c;
+  border-bottom: 1px solid #292929;
 }
 
 .upload-panel.is-collapsed .upload-panel-header {
   border-bottom: none;
 }
 
+.upload-panel-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
 .upload-panel-title {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   color: #ffffff;
   letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.upload-panel-subtitle {
+  font-size: 12px;
+  font-weight: 400;
+  color: #9a9a9a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .upload-panel-header-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .upload-panel-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
-  color: #a0a0a0;
+  color: #d4d4d4;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .upload-panel-icon-btn:hover {
-  background: #2a2a2a;
+  background: #2b2b2b;
   color: #ffffff;
 }
 
 .upload-panel-list {
   list-style: none;
   margin: 0;
-  padding: 6px 0;
-  max-height: 260px;
+  padding: 0;
+  max-height: min(320px, 46vh);
   overflow-y: auto;
 }
 
 .upload-panel-item {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 14px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #121212;
+  border-top: 1px solid #222222;
   transition: background-color 0.15s ease;
 }
 
+.upload-panel-item:first-child {
+  border-top: none;
+}
+
 .upload-panel-item:hover {
-  background: #1c1c1c;
+  background: #181818;
 }
 
 .upload-panel-file-icon {
   flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 133, 0, 0.14);
-  color: #ff8500;
-  margin-top: 2px;
-}
-
-.upload-panel-file-icon.is-complete {
-  background: rgba(34, 197, 94, 0.14);
-  color: #22c55e;
-}
-
-.upload-panel-file-icon.is-failed {
-  background: rgba(239, 68, 68, 0.14);
-  color: #ef4444;
+  background: #282828;
+  color: #e5e5e5;
 }
 
 .upload-panel-item-body {
   flex: 1;
   min-width: 0;
-}
-
-.upload-panel-item-top {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .upload-panel-filename {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: #ffffff;
   white-space: nowrap;
@@ -14081,98 +14114,202 @@ button {
   text-overflow: ellipsis;
 }
 
-.upload-panel-status-text {
-  flex-shrink: 0;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: #a0a0a0;
-}
-
-.upload-panel-item-meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-  font-size: 11.5px;
-  color: #888888;
-}
-
-.upload-panel-group {
+.upload-panel-meta {
+  font-size: 12px;
+  color: #8f8f8f;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.upload-panel-progress-track {
-  margin-top: 7px;
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: #2b2b2b;
-  overflow: hidden;
+.upload-panel-meta.is-error {
+  color: #f87171;
 }
 
-.upload-panel-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: #ff8500;
-  transition: width 0.15s ease-out;
-}
-
-.upload-panel-item-actions {
+.upload-panel-item-right {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin-top: 2px;
+  gap: 6px;
 }
 
-.upload-panel-check {
-  color: #22c55e;
-  margin-right: 2px;
+.upload-panel-queued {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #9a9a9a;
 }
 
-.upload-panel-error-icon {
+/* Circular SVG Progress Ring */
+.upload-ring-wrap {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.upload-ring-svg {
+  display: block;
+}
+
+.upload-ring-track {
+  stroke: #3a3a3a;
+}
+
+.upload-ring-arc {
+  stroke: #22c55e;
+  transition: stroke-dashoffset 0.16s ease-out;
+}
+
+.upload-ring-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 600;
+  color: #f5f5f5;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.upload-panel-check-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #22c55e;
+  color: #0e1410;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: uploadCheckIn 0.2s ease-out;
+}
+
+.upload-panel-error-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: #ef4444;
-  margin-right: 2px;
+}
+
+.upload-panel-row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #9a9a9a;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.upload-panel-row-action:hover {
+  background: #2b2b2b;
+  color: #ffffff;
+}
+
+.upload-panel-dismiss-hover {
+  opacity: 0;
+  width: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.upload-panel-item:hover .upload-panel-dismiss-hover,
+.upload-panel-item:focus-within .upload-panel-dismiss-hover {
+  opacity: 1;
+  width: 26px;
+}
+
+.upload-panel-cancel-btn {
+  opacity: 0.7;
+}
+
+.upload-panel-cancel-btn:hover {
+  opacity: 1;
 }
 
 .upload-panel-pill {
   position: fixed;
-  right: 22px;
-  bottom: 84px;
+  right: 86px;
+  bottom: 26px;
   z-index: 900;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
-  border-radius: 999px;
-  border: 1px solid #303030;
-  background: #141414;
-  color: #ff8500;
+  border-radius: 6px;
+  border: 1px solid #292929;
+  background: #1a1a1a;
+  color: #f5f5f5;
   font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .upload-panel-pill:hover {
-  background: #1e1e1e;
-  border-color: #ff8500;
+  background: #242424;
+  border-color: #3a3a3a;
+}
+
+@media (max-width: 1023px) {
+  .upload-panel {
+    width: min(380px, calc(100vw - 104px));
+    right: 82px;
+    bottom: 22px;
+  }
+
+  .upload-panel-pill {
+    right: 82px;
+    bottom: 26px;
+  }
 }
 
 @media (max-width: 640px) {
   .upload-panel {
-    right: 12px;
-    left: 12px;
-    bottom: 78px;
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(78px, calc(66px + env(safe-area-inset-bottom)));
     width: auto;
     max-width: none;
   }
 
+  .upload-panel-header {
+    padding: 11px 12px;
+  }
+
+  .upload-panel-item {
+    padding: 11px 12px;
+    gap: 10px;
+  }
+
+  .upload-panel-list {
+    max-height: 42vh;
+  }
+
+  .upload-panel-dismiss-hover {
+    opacity: 1;
+    width: 26px;
+  }
+
   .upload-panel-pill {
-    right: 12px;
-    bottom: 78px;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(78px, calc(66px + env(safe-area-inset-bottom)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-panel,
+  .upload-panel-check-circle,
+  .upload-ring-arc {
+    animation: none;
+    transition: none;
   }
 }

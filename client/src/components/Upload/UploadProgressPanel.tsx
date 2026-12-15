@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import {
   AlertCircle,
-  CheckCircle2,
+  Check,
   ChevronDown,
   ChevronUp,
   File as FileIcon,
@@ -39,6 +39,63 @@ function isActiveStage(stage: UploadItem["stage"]) {
   );
 }
 
+const RING_SIZE = 32;
+const RING_STROKE = 2.6;
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+function CircularProgressRing({
+  percent,
+  label,
+}: {
+  percent: number;
+  label: string;
+}) {
+  const clamped = Math.min(100, Math.max(0, Math.round(percent)));
+  const offset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+
+  return (
+    <div
+      className="upload-ring-wrap"
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={clamped}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <svg
+        width={RING_SIZE}
+        height={RING_SIZE}
+        viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+        className="upload-ring-svg"
+        aria-hidden="true"
+      >
+        <circle
+          className="upload-ring-track"
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth={RING_STROKE}
+        />
+        <circle
+          className="upload-ring-arc"
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          fill="none"
+          strokeWidth={RING_STROKE}
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+          transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+        />
+      </svg>
+      <span className="upload-ring-text">{clamped}%</span>
+    </div>
+  );
+}
+
 export function UploadProgressPanel() {
   const {
     items,
@@ -55,32 +112,42 @@ export function UploadProgressPanel() {
 
   const activeItems = items.filter((i) => isActiveStage(i.stage));
   const completedItems = items.filter((i) => i.stage === "completed");
-  const failedItems = items.filter(
-    (i) => i.stage === "failed" || i.stage === "cancelled"
-  );
+  const failedItems = items.filter((i) => i.stage === "failed");
+  const cancelledItems = items.filter((i) => i.stage === "cancelled");
 
-  // Header summary matching Google Drive interaction pattern
-  let headerText = "";
+  let headerText = "Uploads";
+  let headerSub = "";
+
   if (activeItems.length > 0) {
+    headerText = "Uploads";
+    if (completedItems.length > 0) {
+      headerSub = `${completedItems.length} of ${items.length} completed`;
+    } else if (activeItems.length === 1) {
+      headerSub = "Uploading 1 item";
+    } else {
+      headerSub = `Uploading ${activeItems.length} items`;
+    }
+  } else if (completedItems.length > 0 && failedItems.length === 0 && cancelledItems.length === 0) {
     headerText =
-      activeItems.length === 1
-        ? "Uploading 1 item"
-        : `Uploading ${activeItems.length} items`;
+      completedItems.length === 1
+        ? "1 upload complete"
+        : `${completedItems.length} uploads complete`;
   } else if (failedItems.length > 0 && completedItems.length === 0) {
     headerText =
       failedItems.length === 1
         ? "1 upload failed"
         : `${failedItems.length} uploads failed`;
-  } else if (completedItems.length > 0 && failedItems.length === 0) {
+  } else if (cancelledItems.length > 0 && completedItems.length === 0 && failedItems.length === 0) {
     headerText =
-      completedItems.length === 1
-        ? "1 upload complete"
-        : `${completedItems.length} uploads complete`;
+      cancelledItems.length === 1
+        ? "1 upload cancelled"
+        : `${cancelledItems.length} uploads cancelled`;
   } else {
-    headerText = `${completedItems.length} complete · ${failedItems.length} failed`;
+    headerText = "Uploads";
+    headerSub = `${completedItems.length} of ${items.length} completed`;
   }
 
-  // If panel was hidden while uploads remain active, show a compact reopen pill
+  // When hidden while uploads remain active, keep a compact reopen pill
   if (!panelOpen) {
     if (activeItems.length === 0) return null;
     const avgPct = Math.round(
@@ -91,13 +158,13 @@ export function UploadProgressPanel() {
         type="button"
         className="upload-panel-pill"
         onClick={openPanel}
-        aria-label="Show upload progress"
+        aria-label="Show uploads"
       >
-        <Upload size={14} strokeWidth={2.2} />
+        <Upload size={14} strokeWidth={2} />
         <span>
           {activeItems.length === 1
-            ? `Uploading 1 item · ${avgPct}%`
-            : `Uploading ${activeItems.length} items · ${avgPct}%`}
+            ? `Uploads · ${avgPct}%`
+            : `${activeItems.length} uploading · ${avgPct}%`}
         </span>
       </button>
     );
@@ -106,30 +173,36 @@ export function UploadProgressPanel() {
   return (
     <aside
       className={`upload-panel ${collapsed ? "is-collapsed" : ""}`}
-      aria-label="Upload progress"
+      aria-label="Uploads"
       role="status"
       aria-live="polite"
     >
       <div className="upload-panel-header">
-        <span className="upload-panel-title">{headerText}</span>
+        <div className="upload-panel-title-wrap">
+          <span className="upload-panel-title">{headerText}</span>
+          {headerSub && (
+            <span className="upload-panel-subtitle">{headerSub}</span>
+          )}
+        </div>
         <div className="upload-panel-header-actions">
           <button
             type="button"
             className="upload-panel-icon-btn"
             onClick={() => setCollapsed((v) => !v)}
-            aria-label={collapsed ? "Expand upload panel" : "Minimize upload panel"}
-            title={collapsed ? "Expand" : "Minimize"}
+            aria-label={collapsed ? "Expand uploads" : "Collapse uploads"}
+            aria-expanded={!collapsed}
+            title={collapsed ? "Expand" : "Collapse"}
           >
-            {collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            {collapsed ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
           </button>
           <button
             type="button"
             className="upload-panel-icon-btn"
             onClick={closePanel}
-            aria-label="Hide upload panel"
+            aria-label="Close upload notification"
             title="Hide (uploads continue)"
           >
-            <X size={16} />
+            <X size={18} />
           </button>
         </div>
       </div>
@@ -137,94 +210,113 @@ export function UploadProgressPanel() {
       {!collapsed && (
         <ul className="upload-panel-list">
           {items.map((item) => {
-            const active = isActiveStage(item.stage);
+            const isQueued = item.stage === "queued";
+            const isTransferring =
+              item.stage === "authorizing" ||
+              item.stage === "uploading" ||
+              item.stage === "completing";
             const isComplete = item.stage === "completed";
-            const isFailed =
-              item.stage === "failed" || item.stage === "cancelled";
-
-            const statusLabel =
-              item.stage === "queued"
-                ? "Queued"
-                : item.stage === "authorizing"
-                ? "Preparing…"
-                : item.stage === "completing"
-                ? "Finalizing…"
-                : item.stage === "uploading"
-                ? `${item.progress}%`
-                : item.stage === "completed"
-                ? "Complete"
-                : item.stage === "cancelled"
-                ? "Cancelled"
-                : item.error || "Upload failed";
+            const isFailed = item.stage === "failed";
+            const isCancelled = item.stage === "cancelled";
 
             return (
               <li key={item.id} className="upload-panel-item">
-                <div
-                  className={`upload-panel-file-icon ${
-                    isComplete ? "is-complete" : isFailed ? "is-failed" : ""
-                  }`}
-                  aria-hidden="true"
-                >
+                <div className="upload-panel-file-icon" aria-hidden="true">
                   {getFileIcon(item.fileName)}
                 </div>
 
                 <div className="upload-panel-item-body">
-                  <div className="upload-panel-item-top">
-                    <span className="upload-panel-filename" title={item.fileName}>
-                      {item.fileName}
-                    </span>
-                    <span className="upload-panel-status-text">{statusLabel}</span>
-                  </div>
-
-                  <div className="upload-panel-item-meta">
-                    <span>{formatBytes(item.fileSize)}</span>
-                    {item.groupName && (
-                      <>
-                        <span>·</span>
-                        <span className="upload-panel-group">{item.groupName}</span>
-                      </>
-                    )}
-                  </div>
-
-                  {active && (
-                    <div
-                      className="upload-panel-progress-track"
-                      role="progressbar"
-                      aria-valuenow={item.progress}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <div
-                        className="upload-panel-progress-fill"
-                        style={{ width: `${Math.min(100, Math.max(0, item.progress))}%` }}
-                      />
-                    </div>
-                  )}
+                  <span className="upload-panel-filename" title={item.fileName}>
+                    {item.fileName}
+                  </span>
+                  <span
+                    className={`upload-panel-meta ${isFailed ? "is-error" : ""}`}
+                    title={isFailed && item.error ? item.error : undefined}
+                  >
+                    {isFailed
+                      ? item.error || "Upload failed"
+                      : isCancelled
+                      ? "Cancelled"
+                      : formatBytes(item.fileSize)}
+                  </span>
                 </div>
 
-                <div className="upload-panel-item-actions">
-                  {active && (
-                    <button
-                      type="button"
-                      className="upload-panel-icon-btn"
-                      onClick={() => cancelUpload(item.id)}
-                      aria-label={`Cancel ${item.fileName}`}
-                      title="Cancel upload"
-                    >
-                      <X size={15} />
-                    </button>
+                <div className="upload-panel-item-right">
+                  {isQueued && (
+                    <>
+                      <span className="upload-panel-queued">Queued</span>
+                      <button
+                        type="button"
+                        className="upload-panel-row-action"
+                        onClick={() => cancelUpload(item.id)}
+                        aria-label={`Cancel ${item.fileName}`}
+                        title="Cancel"
+                      >
+                        <X size={14} />
+                      </button>
+                    </>
+                  )}
+
+                  {isTransferring && (
+                    <>
+                      <CircularProgressRing
+                        percent={item.stage === "authorizing" ? 0 : item.progress}
+                        label={`Uploading ${item.fileName}: ${item.progress}%`}
+                      />
+                      <button
+                        type="button"
+                        className="upload-panel-row-action upload-panel-cancel-btn"
+                        onClick={() => cancelUpload(item.id)}
+                        aria-label={`Cancel ${item.fileName}`}
+                        title="Cancel upload"
+                      >
+                        <X size={14} />
+                      </button>
+                    </>
                   )}
 
                   {isComplete && (
                     <>
-                      <CheckCircle2
-                        size={17}
-                        className="upload-panel-check"
-                        aria-label="Uploaded"
-                      />
+                      <span
+                        className="upload-panel-check-circle"
+                        role="img"
+                        aria-label="Upload complete"
+                      >
+                        <Check size={13} strokeWidth={3} />
+                      </span>
                       <button
                         type="button"
-                        className="upload-panel-icon-btn"
+                        className="upload-panel-row-action upload-panel-dismiss-hover"
+                        onClick={() => dismissUpload(item.id)}
+                        aria-label={`Dismiss ${item.fileName}`}
+                        title="Dismiss"
+                      >
+                        <X size={13} />
+                      </button>
+                    </>
+                  )}
+
+                  {isFailed && (
+                    <>
+                      <span
+                        className="upload-panel-error-circle"
+                        role="img"
+                        aria-label="Upload failed"
+                      >
+                        <AlertCircle size={16} />
+                      </span>
+                      <button
+                        type="button"
+                        className="upload-panel-row-action"
+                        onClick={() => retryUpload(item.id)}
+                        aria-label={`Retry ${item.fileName}`}
+                        title="Retry"
+                      >
+                        <RotateCcw size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="upload-panel-row-action"
                         onClick={() => dismissUpload(item.id)}
                         aria-label={`Dismiss ${item.fileName}`}
                         title="Dismiss"
@@ -234,25 +326,20 @@ export function UploadProgressPanel() {
                     </>
                   )}
 
-                  {isFailed && (
+                  {isCancelled && (
                     <>
-                      <AlertCircle
-                        size={16}
-                        className="upload-panel-error-icon"
-                        aria-label="Failed"
-                      />
                       <button
                         type="button"
-                        className="upload-panel-icon-btn"
+                        className="upload-panel-row-action"
                         onClick={() => retryUpload(item.id)}
                         aria-label={`Retry ${item.fileName}`}
-                        title="Retry upload"
+                        title="Retry"
                       >
                         <RotateCcw size={14} />
                       </button>
                       <button
                         type="button"
-                        className="upload-panel-icon-btn"
+                        className="upload-panel-row-action"
                         onClick={() => dismissUpload(item.id)}
                         aria-label={`Dismiss ${item.fileName}`}
                         title="Dismiss"
