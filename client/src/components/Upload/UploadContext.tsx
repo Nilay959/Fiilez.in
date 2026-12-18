@@ -59,9 +59,11 @@ interface UploadContextValue {
     options?: StartUploadOptions
   ) => Promise<{ id: string }>;
   cancelUpload: (id: string) => void;
+  cancelAllUploads: () => void;
   retryUpload: (id: string) => void;
   dismissUpload: (id: string) => void;
   dismissAllCompleted: () => void;
+  clearFinishedUploads: () => void;
   closePanel: () => void;
   openPanel: () => void;
 }
@@ -380,6 +382,41 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     tasksRef.current.delete(id);
   }, []);
 
+  const cancelAllUploads = useCallback(() => {
+    queueRef.current = [];
+    for (const [id, task] of tasksRef.current.entries()) {
+      const target = items.find((i) => i.id === id);
+      if (target?.stage === "queued") {
+        updateItem(id, { stage: "cancelled", error: "Upload cancelled" });
+      } else if (
+        target &&
+        (target.stage === "authorizing" ||
+          target.stage === "uploading" ||
+          target.stage === "completing")
+      ) {
+        task.abortController.abort();
+      }
+    }
+  }, [items, updateItem]);
+
+  const clearFinishedUploads = useCallback(() => {
+    setItems((prev) => {
+      const next = prev.filter((item) => {
+        const isActive =
+          item.stage === "queued" ||
+          item.stage === "authorizing" ||
+          item.stage === "uploading" ||
+          item.stage === "completing";
+        if (!isActive) {
+          tasksRef.current.delete(item.id);
+        }
+        return isActive;
+      });
+      if (next.length === 0) setPanelOpen(false);
+      return next;
+    });
+  }, []);
+
   const dismissAllCompleted = useCallback(() => {
     setItems((prev) => {
       const next = prev.filter((item) => {
@@ -410,9 +447,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         panelOpen,
         startUpload,
         cancelUpload,
+        cancelAllUploads,
         retryUpload,
         dismissUpload,
         dismissAllCompleted,
+        clearFinishedUploads,
         closePanel,
         openPanel,
       }}

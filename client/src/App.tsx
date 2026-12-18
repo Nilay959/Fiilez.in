@@ -813,6 +813,14 @@ export function AppContent() {
       notificationsOpen
   );
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.body.classList.toggle("fs-modal-open", hasBlockingModal);
+    return () => {
+      document.body.classList.remove("fs-modal-open");
+    };
+  }, [hasBlockingModal]);
+
   // 1a. DEDICATED REPORT A BUG / SUGGESTIONS PAGE ('/report-bug')
   if (normalizedPath === "/report-bug") {
     return (
