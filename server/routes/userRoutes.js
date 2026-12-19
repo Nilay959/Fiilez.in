@@ -14,6 +14,7 @@ const Otp = require('../models/Otp');
 const { requireAuth } = require('../middleware/auth');
 const { otpLimiter } = require('../config/security');
 const { sendOtpEmail } = require('../services/emailService');
+const { issueAndSendOtp, verifyOtpCode, maskEmail } = require('../services/otpService');
 const {
   upload,
   uploadThumbnailToR2,
@@ -202,19 +203,22 @@ router.post('/account/change-email/request', requireAuth, otpLimiter, async (req
       return res.status(400).json({ message: 'This email address is already registered to another account' });
     }
 
-    const otp = crypto.randomInt(100000, 999999).toString();
-    await Otp.deleteMany({ email: normalizedNewEmail, purpose: 'email_change' });
-    await Otp.create({
+    const otpRes = await issueAndSendOtp({
       email: normalizedNewEmail,
-      otp,
       purpose: 'email_change',
+      sendEmailFn: sendOtpEmail,
     });
-
-    await sendOtpEmail(normalizedNewEmail, otp);
+    if (!otpRes.ok) {
+      return res.status(otpRes.status || 503).json({
+        message: otpRes.message,
+        retryAfterSec: otpRes.retryAfterSec,
+      });
+    }
 
     res.json({
-      message: `A 6-digit verification code has been sent to ${normalizedNewEmail}.`,
+      message: `A 6-digit verification code has been sent to ${otpRes.maskedEmail}.`,
       email: normalizedNewEmail,
+      maskedEmail: otpRes.maskedEmail,
     });
   } catch (error) {
     console.error('Change email request error:', error);
@@ -233,14 +237,14 @@ router.post('/account/change-email/verify', requireAuth, otpLimiter, async (req,
     const normalizedNewEmail = newEmail.toLowerCase().trim();
     const enteredOtp = String(otp).trim();
 
-    const otpRecord = await Otp.findOne({
+    const otpCheck = await verifyOtpCode({
       email: normalizedNewEmail,
-      otp: enteredOtp,
       purpose: 'email_change',
+      otp: enteredOtp,
     });
 
-    if (!otpRecord) {
-      return res.status(400).json({ message: 'Invalid or expired verification code' });
+    if (!otpCheck.ok) {
+      return res.status(otpCheck.status || 400).json({ message: otpCheck.message });
     }
 
     const existing = await User.findOne({ email: normalizedNewEmail, _id: { $ne: req.user.id } }).lean();
@@ -254,8 +258,6 @@ router.post('/account/change-email/verify', requireAuth, otpLimiter, async (req,
     user.email = normalizedNewEmail;
     user.isVerified = true;
     await user.save();
-
-    await Otp.deleteMany({ email: normalizedNewEmail, purpose: 'email_change' });
 
     const token = signUserToken(user);
     res.json({

@@ -14,6 +14,13 @@ interface AuthPageProps {
 
 type AuthView = "login" | "register" | "google-password" | "verify" | "forgot" | "reset";
 
+function maskEmailAddress(value: string) {
+  const [local = "", domain = ""] = String(value).trim().toLowerCase().split("@");
+  if (!local || !domain) return value;
+  if (local.length <= 1) return `${local}****@${domain}`;
+  return `${local[0]}****@${domain}`;
+}
+
 export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPageProps) {
   const { showToast } = useToast();
   // Determine initial view from URL path
@@ -43,8 +50,10 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [pendingGoogleToken, setPendingGoogleToken] = useState("");
+  const [maskedVerifyEmail, setMaskedVerifyEmail] = useState("");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
@@ -54,20 +63,19 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
     setGoogleLoading(true);
     try {
       const res = await api.googleLogin(idToken);
-      if (res.requiresPasswordSetup && res.email) {
-        setPendingGoogleToken(idToken);
-        setEmail(res.email);
-        setPassword("");
-        setConfirmPassword("");
-        setSuccessMsg("Google account verified! Set a password to store your account and continue.");
-        switchView("google-password");
-        return;
-      }
       if (res.requiresVerification && res.email) {
+        const masked = res.maskedEmail || maskEmailAddress(res.email);
         setEmail(res.email);
+        setMaskedVerifyEmail(masked);
+        setOtp(["", "", "", "", "", ""]);
         setResendCooldown(60);
-        setSuccessMsg(res.message || "Please verify your email address to sign in.");
+        showToast({
+          type: "info",
+          title: "Verification code sent",
+          message: `Check ${masked} for the 6-digit OTP.`,
+        });
         switchView("verify");
+        setSuccessMsg(res.message || `A 6-digit verification code has been sent to ${masked}.`);
         return;
       }
       setAuthToken(res.token);
@@ -80,6 +88,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
       onAuthSuccess(res.user);
     } catch (err: any) {
       const msg = err.message || "Google sign-in failed. Please try again.";
+      setError(msg);
       showToast({ type: "error", title: "Google sign-in failed", message: msg });
     } finally {
       setGoogleLoading(false);
@@ -92,21 +101,30 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
     setGoogleLoading(true);
     try {
       const res = await api.googleSignup(idToken);
-      if (res.requiresPasswordSetup && res.email) {
-        setPendingGoogleToken(idToken);
+      if (res.requiresVerification && res.email) {
+        const masked = res.maskedEmail || maskEmailAddress(res.email);
         setEmail(res.email);
-        setPassword("");
-        setConfirmPassword("");
-        setSuccessMsg("Google account verified! Set a password to store your account and continue.");
-        switchView("google-password");
+        setMaskedVerifyEmail(masked);
+        setOtp(["", "", "", "", "", ""]);
+        setResendCooldown(60);
+        showToast({
+          type: "info",
+          title: "Verification code sent",
+          message: `Check ${masked} for the 6-digit OTP.`,
+        });
+        switchView("verify");
+        setSuccessMsg(res.message || `A 6-digit verification code has been sent to ${masked}.`);
         return;
       }
-      setEmail(res.email);
-      setResendCooldown(60);
-      setSuccessMsg(res.message || "Verification code sent to your email!");
-      switchView("verify");
+      if (res.token && res.user) {
+        setAuthToken(res.token);
+        setUserInfo(res.user);
+        onAuthSuccess(res.user);
+      }
     } catch (err: any) {
-      setError(err.message || "Google sign-up failed. Please try again.");
+      const msg = err.message || "Google sign-up failed. Please try again.";
+      setError(msg);
+      showToast({ type: "error", title: "Google sign-up failed", message: msg });
     } finally {
       setGoogleLoading(false);
     }
@@ -444,9 +462,12 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
         password,
       });
 
+      const masked = res.maskedEmail || maskEmailAddress(trimmedEmail);
+      setMaskedVerifyEmail(masked);
+      setOtp(["", "", "", "", "", ""]);
       setResendCooldown(60);
-      setSuccessMsg(res.message || `Verification code sent to ${trimmedEmail}`);
       switchView("verify");
+      setSuccessMsg(res.message || `Verification code sent to ${masked}`);
     } catch (err: any) {
       setError(err.message || "Registration failed. Please check your inputs.");
     } finally {
@@ -487,6 +508,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
     } catch (err: any) {
       const msg = err.message || "Invalid or expired code. Please request a new code.";
       const isExpired = msg.toLowerCase().includes("expired");
+      setError(msg);
       showToast({
         type: isExpired ? "warning" : "error",
         title: isExpired ? "OTP expired" : "Verification failed",
@@ -500,24 +522,34 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
 
   // 4. RESEND OTP
   const handleResendOtp = async () => {
-    if (resendCooldown > 0 || !email.trim()) return;
+    if (resendCooldown > 0 || resending || !email.trim()) return;
     setError("");
     setSuccessMsg("");
+    setResending(true);
 
     try {
       const res = await api.resendOtp({
         email: email.trim(),
         purpose: view === "reset" ? "password_reset" : "registration",
       });
+      const masked = res.maskedEmail || maskEmailAddress(email.trim());
+      setMaskedVerifyEmail(masked);
       setResendCooldown(60);
+      setSuccessMsg(`A new 6-digit verification code has been sent to ${masked}.`);
       showToast({
         type: "info",
         title: "Verification code sent",
-        message: `A new 6-digit code was sent to ${email.trim()}.`,
+        message: `A new 6-digit code was sent to ${masked}.`,
       });
     } catch (err: any) {
       const msg = err.message || "Failed to resend code.";
+      setError(msg);
+      if (typeof err?.retryAfterSec === "number" && err.retryAfterSec > 0) {
+        setResendCooldown(err.retryAfterSec);
+      }
       showToast({ type: "error", title: "Could not resend OTP", message: msg });
+    } finally {
+      setResending(false);
     }
   };
 
@@ -960,7 +992,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
               <div className="auth-form-heading">
                 <h2>Verify Email</h2>
                 <p>
-                  Enter the 6-digit confirmation code sent to <strong>{email}</strong>
+                  Enter the 6-digit confirmation code sent to <strong>{maskedVerifyEmail || maskEmailAddress(email)}</strong>
                 </p>
               </div>
             )}
@@ -1385,8 +1417,9 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
                       type="button"
                       className="btn-resend-otp"
                       onClick={handleResendOtp}
+                      disabled={resending || loading}
                     >
-                      Resend Verification Code
+                      {resending ? "Sending new code..." : "Resend Verification Code"}
                     </button>
                   )}
                 </div>

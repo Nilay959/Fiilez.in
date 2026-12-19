@@ -699,9 +699,17 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
                             </span>
                           </td>
                           <td>
-                            <span className={`status-pill ${u.isActive ? "active" : "deactivated"}`}>
+                            <span
+                              className={`status-pill ${
+                                !u.isActive ? "deactivated" : u.isVerified === false ? "pending" : "active"
+                              }`}
+                            >
                               <span className="dot" />
-                              {u.isActive ? "Active" : "Deactivated"}
+                              {!u.isActive
+                                ? "Deactivated"
+                                : u.isVerified === false
+                                ? "Pending Verification"
+                                : "Active"}
                             </span>
                           </td>
                           <td>{u.groupsCount}</td>

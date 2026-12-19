@@ -6916,6 +6916,16 @@ button {
   border-radius: 50%;
   background: #EF4444;
 }
+.status-pill.pending {
+  background: rgba(245, 158, 11, 0.14);
+  color: #FBBF24;
+}
+.status-pill.pending .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #F59E0B;
+}
 
 /* Actions cell */
 .table-actions-cell {

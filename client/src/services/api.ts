@@ -368,7 +368,7 @@ export const api = {
     semester?: string;
     division?: string;
     batch?: string;
-  }): Promise<{ message: string; email: string; requiresVerification: boolean; devOtp?: string; token?: string; user?: User }> => {
+  }): Promise<{ message: string; email: string; maskedEmail?: string; requiresVerification: boolean; devOtp?: string; token?: string; user?: User }> => {
     const res = await fetch(`${API_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -394,7 +394,7 @@ export const api = {
     return res.json();
   },
 
-  googleSignup: async (idToken: string): Promise<{ message: string; email: string; requiresVerification?: boolean; requiresPasswordSetup?: boolean; name?: string; avatar?: string; devOtp?: string }> => {
+  googleSignup: async (idToken: string): Promise<{ message: string; email: string; maskedEmail?: string; requiresVerification?: boolean; requiresPasswordSetup?: boolean; token?: string; user?: User; name?: string; avatar?: string; devOtp?: string }> => {
     const res = await fetch(`${API_URL}/auth/google/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -414,7 +414,7 @@ export const api = {
     return res.json();
   },
 
-  googleLogin: async (idToken: string): Promise<{ token: string; user: User; message: string; requiresVerification?: boolean; requiresPasswordSetup?: boolean; email?: string; name?: string; avatar?: string }> => {
+  googleLogin: async (idToken: string): Promise<{ token: string; user: User; message: string; requiresVerification?: boolean; requiresPasswordSetup?: boolean; email?: string; maskedEmail?: string; name?: string; avatar?: string }> => {
     const res = await fetch(`${API_URL}/auth/google/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -443,13 +443,24 @@ export const api = {
     return res.json();
   },
 
-  resendOtp: async (data: { email: string; purpose?: string }): Promise<{ message: string; devOtp?: string }> => {
+  resendOtp: async (data: { email: string; purpose?: string }): Promise<{ message: string; maskedEmail?: string; devOtp?: string }> => {
     const res = await fetch(`${API_URL}/auth/resend-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) {
+      const text = await res.text();
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {}
+      const err: any = new Error(parsed?.message || text || 'Failed to resend code.');
+      if (typeof parsed?.retryAfterSec === 'number') {
+        err.retryAfterSec = parsed.retryAfterSec;
+      }
+      throw err;
+    }
     return res.json();
   },
 

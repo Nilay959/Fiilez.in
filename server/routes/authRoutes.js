@@ -10,6 +10,7 @@ const Otp = require('../models/Otp');
 const { requireAuth } = require('../middleware/auth');
 const { authLimiter, otpLimiter } = require('../config/security');
 const { sendOtpEmail } = require('../services/emailService');
+const { issueAndSendOtp, verifyOtpCode, maskEmail } = require('../services/otpService');
 const { getThumbnailPresignedUrl } = require('../services/storageService');
 const { verifyGoogleIdToken } = require('../services/googleAuthService');
 
@@ -132,23 +133,21 @@ router.post('/register', authLimiter, async (req, res) => {
       });
     }
 
-    // Generate and send 6-digit verification code
-    const otp = generateOtpCode();
-    await Otp.deleteMany({ email: normalizedEmail, purpose: 'registration' });
-    await Otp.create({
+    // Generate and send 6-digit verification code (await delivery before claiming sent)
+    const otpRes = await issueAndSendOtp({
       email: normalizedEmail,
-      otp,
       purpose: 'registration',
+      sendEmailFn: sendOtpEmail,
     });
-
-    await sendOtpEmail(normalizedEmail, otp);
+    if (!otpRes.ok) {
+      return res.status(otpRes.status || 503).json({ message: otpRes.message });
+    }
 
     res.status(201).json({
-      message: `A 6-digit verification code has been sent to ${normalizedEmail}.`,
+      message: `A 6-digit verification code has been sent to ${otpRes.maskedEmail}.`,
       email: normalizedEmail,
+      maskedEmail: otpRes.maskedEmail,
       requiresVerification: true,
-      // For smooth local testing without SMTP configured, include dev code
-      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
     });
   } catch (error) {
     console.error('Registration error:', error);
@@ -170,14 +169,14 @@ router.post('/verify-registration', otpLimiter, async (req, res) => {
     const normalizedEmail = email.toLowerCase().trim();
     const enteredOtp = String(otp).trim();
 
-    const otpRecord = await Otp.findOne({
+    const otpCheck = await verifyOtpCode({
       email: normalizedEmail,
-      otp: enteredOtp,
       purpose: 'registration',
+      otp: enteredOtp,
     });
 
-    if (!otpRecord) {
-      return res.status(400).json({ message: 'Invalid or expired verification code. Please request a new code.' });
+    if (!otpCheck.ok) {
+      return res.status(otpCheck.status || 400).json({ message: otpCheck.message });
     }
 
     const user = await User.findOne({ email: normalizedEmail });
@@ -188,9 +187,6 @@ router.post('/verify-registration', otpLimiter, async (req, res) => {
     user.isVerified = true;
     user.lastLogin = new Date();
     await user.save();
-
-    // Clean up OTP record
-    await Otp.deleteMany({ email: normalizedEmail, purpose: 'registration' });
 
     const token = generateToken(user);
 
@@ -238,20 +234,22 @@ router.post('/resend-otp', otpLimiter, async (req, res) => {
       return res.status(404).json({ message: 'No account found with this email' });
     }
 
-    const otp = generateOtpCode();
-    await Otp.deleteMany({ email: normalizedEmail, purpose });
-    await Otp.create({
+    const otpRes = await issueAndSendOtp({
       email: normalizedEmail,
-      otp,
       purpose,
+      sendEmailFn: sendOtpEmail,
     });
-
-    await sendOtpEmail(normalizedEmail, otp);
+    if (!otpRes.ok) {
+      return res.status(otpRes.status || 503).json({
+        message: otpRes.message,
+        retryAfterSec: otpRes.retryAfterSec,
+      });
+    }
 
     res.json({
-      message: `A new 6-digit verification code has been sent to ${normalizedEmail}.`,
+      message: `A new 6-digit verification code has been sent to ${otpRes.maskedEmail}.`,
       email: normalizedEmail,
-      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+      maskedEmail: otpRes.maskedEmail,
     });
   } catch (error) {
     console.error('Resend OTP error:', error);
@@ -295,20 +293,22 @@ router.post('/login', authLimiter, async (req, res) => {
 
     // If account has not completed email verification yet
     if (user.isVerified === false) {
-      const otp = generateOtpCode();
-      await Otp.deleteMany({ email: normalizedEmail, purpose: 'registration' });
-      await Otp.create({
+      const otpRes = await issueAndSendOtp({
         email: normalizedEmail,
-        otp,
         purpose: 'registration',
+        sendEmailFn: sendOtpEmail,
       });
-      await sendOtpEmail(normalizedEmail, otp);
+      if (!otpRes.ok && otpRes.status !== 429) {
+        return res.status(otpRes.status || 503).json({ message: otpRes.message });
+      }
 
       return res.status(403).json({
         requiresVerification: true,
         email: user.email,
-        message: 'Please verify your email address to sign in. A new verification code has been sent.',
-        devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+        maskedEmail: maskEmail(user.email),
+        message: otpRes.ok
+          ? `Please verify your email address to sign in. A verification code has been sent to ${otpRes.maskedEmail}.`
+          : otpRes.message,
       });
     }
 
@@ -362,25 +362,29 @@ router.post('/forgot-password', otpLimiter, async (req, res) => {
 
     // For security, always respond with a generic success message to prevent user enumeration
     if (user && user.isActive !== false) {
-      const otp = generateOtpCode();
-      await Otp.deleteMany({ email: normalizedEmail, purpose: 'password_reset' });
-      await Otp.create({
+      const otpRes = await issueAndSendOtp({
         email: normalizedEmail,
-        otp,
         purpose: 'password_reset',
+        sendEmailFn: sendOtpEmail,
       });
-      await sendOtpEmail(normalizedEmail, otp);
+      if (!otpRes.ok && otpRes.status !== 429) {
+        return res.status(otpRes.status || 503).json({ message: otpRes.message });
+      }
+      if (otpRes.status === 429) {
+        return res.status(429).json({ message: otpRes.message, retryAfterSec: otpRes.retryAfterSec });
+      }
 
       return res.json({
-        message: `If an account exists for ${normalizedEmail}, a password reset code has been sent.`,
+        message: `If an account exists for ${maskEmail(normalizedEmail)}, a password reset code has been sent.`,
         email: normalizedEmail,
-        devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+        maskedEmail: maskEmail(normalizedEmail),
       });
     }
 
     res.json({
-      message: `If an account exists for ${normalizedEmail}, a password reset code has been sent.`,
+      message: `If an account exists for ${maskEmail(normalizedEmail)}, a password reset code has been sent.`,
       email: normalizedEmail,
+      maskedEmail: maskEmail(normalizedEmail),
     });
   } catch (error) {
     console.error('Forgot password error:', error);
@@ -408,14 +412,14 @@ router.post('/reset-password', authLimiter, async (req, res) => {
     const normalizedEmail = email.toLowerCase().trim();
     const enteredOtp = String(otp).trim();
 
-    const otpRecord = await Otp.findOne({
+    const otpCheck = await verifyOtpCode({
       email: normalizedEmail,
-      otp: enteredOtp,
       purpose: 'password_reset',
+      otp: enteredOtp,
     });
 
-    if (!otpRecord) {
-      return res.status(400).json({ message: 'Invalid or expired password reset code' });
+    if (!otpCheck.ok) {
+      return res.status(otpCheck.status || 400).json({ message: otpCheck.message });
     }
 
     const user = await User.findOne({ email: normalizedEmail });
@@ -426,8 +430,6 @@ router.post('/reset-password', authLimiter, async (req, res) => {
     user.password = await bcrypt.hash(newPassword, 12);
     user.isVerified = true;
     await user.save();
-
-    await Otp.deleteMany({ email: normalizedEmail, purpose: 'password_reset' });
 
     res.json({ message: 'Password has been reset successfully. You can now sign in with your new password.' });
   } catch (error) {
@@ -551,73 +553,125 @@ router.put('/profile', requireAuth, async (req, res) => {
 });
 
 // ==============================================================
-// 9. GOOGLE OAUTH SIGN UP (Reuses Existing OTP Verification Flow)
+// 9. GOOGLE OAUTH SIGN UP (Passwordless + Mandatory Email OTP)
 // ==============================================================
+async function startPendingGoogleRegistration({ googleId, email, name, avatar }) {
+  const [existingByGoogle, existingByEmail] = await Promise.all([
+    User.findOne({ googleId }),
+    User.findOne({ email }),
+  ]);
+
+  if (existingByGoogle) {
+    if (existingByGoogle.isActive === false) {
+      return { status: 403, body: { message: 'This account has been deactivated. Please contact support.' } };
+    }
+    if (existingByGoogle.isVerified) {
+      return {
+        alreadyVerified: true,
+        user: existingByGoogle,
+      };
+    }
+
+    existingByGoogle.name = name;
+    existingByGoogle.authProvider = 'google';
+    if (avatar && !existingByGoogle.avatar) existingByGoogle.avatar = avatar;
+    await existingByGoogle.save();
+
+    const otpRes = await issueAndSendOtp({
+      email: existingByGoogle.email,
+      purpose: 'registration',
+      sendEmailFn: sendOtpEmail,
+    });
+    if (!otpRes.ok && otpRes.status !== 429) {
+      return { status: otpRes.status || 503, body: { message: otpRes.message } };
+    }
+
+    return {
+      status: 200,
+      body: {
+        message: otpRes.ok
+          ? `A 6-digit verification code has been sent to ${otpRes.maskedEmail}.`
+          : otpRes.message,
+        email: existingByGoogle.email,
+        maskedEmail: maskEmail(existingByGoogle.email),
+        requiresVerification: true,
+        authProvider: 'google',
+      },
+    };
+  }
+
+  // Prevent unsafe automatic linking when a local password-based account already owns this email
+  if (existingByEmail) {
+    return {
+      status: 409,
+      body: {
+        message: 'An account with this email already exists. Please sign in with your email and password first, then link Google in Account Settings.',
+      },
+    };
+  }
+
+  // Create passwordless pending Google user; account activates only after OTP verification
+  let createdUser;
+  try {
+    createdUser = await User.create({
+      name,
+      email,
+      avatar,
+      googleId,
+      authProvider: 'google',
+      role: 'user',
+      isVerified: false,
+    });
+  } catch (createErr) {
+    // Handle concurrent duplicate-key race cleanly
+    if (createErr?.code === 11000) {
+      return {
+        status: 409,
+        body: {
+          message: 'An account with this email or Google identity is already in progress. Please try again.',
+        },
+      };
+    }
+    throw createErr;
+  }
+
+  const otpRes = await issueAndSendOtp({
+    email,
+    purpose: 'registration',
+    sendEmailFn: sendOtpEmail,
+    ignoreCooldown: true,
+  });
+
+  if (!otpRes.ok) {
+    // Never leave an unverified pending user behind if OTP email failed to send
+    await User.deleteOne({ _id: createdUser._id, isVerified: false }).catch(() => {});
+    return { status: otpRes.status || 503, body: { message: otpRes.message } };
+  }
+
+  return {
+    status: 201,
+    body: {
+      message: `A 6-digit verification code has been sent to ${otpRes.maskedEmail}.`,
+      email,
+      maskedEmail: otpRes.maskedEmail,
+      requiresVerification: true,
+      authProvider: 'google',
+    },
+  };
+}
+
 router.post('/google/signup', authLimiter, async (req, res) => {
   try {
     const { idToken } = req.body || {};
     const { googleId, email, name, avatar } = await verifyGoogleIdToken(idToken);
 
-    const [existingByGoogle, existingByEmail] = await Promise.all([
-      User.findOne({ googleId }),
-      User.findOne({ email }),
-    ]);
-
-    if (existingByGoogle) {
-      if (existingByGoogle.isVerified) {
-        return res.status(409).json({
-          message: 'This Google account is already registered. Please sign in with Google.',
-        });
-      }
-
-      const existingWithPw = await User.findById(existingByGoogle._id).select('+password').lean();
-      if (!existingWithPw?.password) {
-        return res.status(200).json({
-          requiresPasswordSetup: true,
-          email: existingByGoogle.email,
-          name,
-          avatar,
-          message: 'Please set a password for your account before verifying your email.',
-        });
-      }
-
-      // Unverified Google signup retrying: update basic profile and re-trigger existing OTP flow
-      existingByGoogle.name = name;
-      if (avatar && !existingByGoogle.avatar) existingByGoogle.avatar = avatar;
-      await existingByGoogle.save();
-
-      const otp = generateOtpCode();
-      await Otp.deleteMany({ email: existingByGoogle.email, purpose: 'registration' });
-      await Otp.create({
-        email: existingByGoogle.email,
-        otp,
-        purpose: 'registration',
-      });
-      await sendOtpEmail(existingByGoogle.email, otp);
-
-      return res.status(200).json({
-        message: `A 6-digit verification code has been sent to ${existingByGoogle.email}.`,
-        email: existingByGoogle.email,
-        requiresVerification: true,
-        devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
-      });
-    }
-
-    // Prevent unsafe automatic linking when a local account already owns this email
-    if (existingByEmail) {
+    const result = await startPendingGoogleRegistration({ googleId, email, name, avatar });
+    if (result.alreadyVerified) {
       return res.status(409).json({
-        message: 'An account with this email already exists. Please sign in with your email and password first.',
+        message: 'This Google account is already registered. Please sign in with Google.',
       });
     }
-
-    // New Google user -> require password setup before storing account and sending OTP
-    return res.status(200).json({
-      requiresPasswordSetup: true,
-      email,
-      name,
-      avatar,
-      message: 'Please set a password for your FileShare account to continue.',
-    });
+    return res.status(result.status).json(result.body);
   } catch (error) {
     if (error.status) {
       return res.status(error.status).json({ message: error.message });
@@ -628,79 +682,7 @@ router.post('/google/signup', authLimiter, async (req, res) => {
 });
 
 // ==============================================================
-// 9b. COMPLETE GOOGLE SIGNUP WITH PASSWORD -> TRIGGER EXISTING OTP
-// ==============================================================
-router.post('/google/complete-signup', authLimiter, async (req, res) => {
-  try {
-    const { idToken, password } = req.body || {};
-    const { googleId, email, name, avatar } = await verifyGoogleIdToken(idToken);
-
-    if (!validatePasswordStrength(password)) {
-      return res.status(400).json({
-        message: 'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number',
-      });
-    }
-
-    const [existingByGoogle, existingByEmail] = await Promise.all([
-      User.findOne({ googleId }),
-      User.findOne({ email }),
-    ]);
-
-    if (existingByGoogle) {
-      if (existingByGoogle.isVerified) {
-        return res.status(409).json({
-          message: 'This Google account is already registered. Please sign in with Google.',
-        });
-      }
-      existingByGoogle.name = name;
-      existingByGoogle.password = await bcrypt.hash(password, 12);
-      if (avatar) existingByGoogle.avatar = avatar;
-      await existingByGoogle.save();
-    } else if (existingByEmail) {
-      return res.status(409).json({
-        message: 'An account with this email already exists. Please sign in with your email and password first.',
-      });
-    } else {
-      const hashedPassword = await bcrypt.hash(password, 12);
-      await User.create({
-        name,
-        email,
-        password: hashedPassword,
-        avatar,
-        googleId,
-        authProvider: 'google',
-        role: 'user',
-        isVerified: false,
-      });
-    }
-
-    // Reuse exact existing OTP generation, storage, and email sending flow
-    const otp = generateOtpCode();
-    await Otp.deleteMany({ email, purpose: 'registration' });
-    await Otp.create({
-      email,
-      otp,
-      purpose: 'registration',
-    });
-    await sendOtpEmail(email, otp);
-
-    return res.status(201).json({
-      message: `A 6-digit verification code has been sent to ${email}.`,
-      email,
-      requiresVerification: true,
-      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
-    });
-  } catch (error) {
-    if (error.status) {
-      return res.status(error.status).json({ message: error.message });
-    }
-    console.error('Google complete-signup error:', error);
-    return res.status(500).json({ message: 'Server error during Google sign up. Please try again.' });
-  }
-});
-
-// ==============================================================
-// 10. GOOGLE OAUTH SIGN IN (Direct Login Without OTP)
+// 10. GOOGLE OAUTH SIGN IN (Passwordless Login; OTP if New/Unverified)
 // ==============================================================
 router.post('/google/login', authLimiter, async (req, res) => {
   try {
@@ -716,46 +698,34 @@ router.post('/google/login', authLimiter, async (req, res) => {
           message: 'An account with this email uses email and password login. Please sign in with your password.',
         });
       }
-      // Brand-new Google user on Sign In -> require password setup before OTP
-      return res.status(200).json({
-        requiresPasswordSetup: true,
-        email,
-        name,
-        avatar,
-        message: 'Please set a password for your FileShare account to continue.',
-      });
+      // Brand-new Google user on Sign In -> create passwordless pending account + send OTP
+      const result = await startPendingGoogleRegistration({ googleId, email, name, avatar });
+      return res.status(result.status).json(result.body);
     }
 
     if (user.isActive === false) {
       return res.status(403).json({ message: 'This account has been deactivated. Please contact support.' });
     }
 
-    // Do not allow an unverified Google signup to bypass password setup or OTP via login
+    // Do not allow an unverified Google signup to bypass OTP verification
     if (user.isVerified === false) {
-      const existingWithPw = await User.findById(user._id).select('+password').lean();
-      if (!existingWithPw?.password) {
-        return res.status(200).json({
-          requiresPasswordSetup: true,
-          email: user.email,
-          name,
-          avatar,
-          message: 'Please set a password for your account before verifying your email.',
-        });
-      }
-      const otp = generateOtpCode();
-      await Otp.deleteMany({ email: user.email, purpose: 'registration' });
-      await Otp.create({
+      const otpRes = await issueAndSendOtp({
         email: user.email,
-        otp,
         purpose: 'registration',
+        sendEmailFn: sendOtpEmail,
       });
-      await sendOtpEmail(user.email, otp);
+      if (!otpRes.ok && otpRes.status !== 429) {
+        return res.status(otpRes.status || 503).json({ message: otpRes.message });
+      }
 
       return res.status(403).json({
         requiresVerification: true,
         email: user.email,
-        message: 'Please verify your email address to sign in. A new verification code has been sent.',
-        devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+        maskedEmail: maskEmail(user.email),
+        authProvider: 'google',
+        message: otpRes.ok
+          ? `Please verify your email address to sign in. A verification code has been sent to ${otpRes.maskedEmail}.`
+          : otpRes.message,
       });
     }
 

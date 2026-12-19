@@ -7,23 +7,35 @@ const createTransporter = async () => {
   const user = process.env.GMAIL_USER || process.env.SMTP_USER;
   const pass = process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS;
   if (user && pass) {
-    return nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user, pass },
-    });
-  } else {
-    // Development mock email
-    const testAccount = await nodemailer.createTestAccount();
-    return nodemailer.createTransport({
-      host: "smtp.ethereal.email",
+    return {
+      transporter: nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user, pass },
+      }),
+      sender: user,
+      isMock: false,
+    };
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SMTP credentials (GMAIL_USER/GMAIL_APP_PASSWORD or SMTP_USER/SMTP_PASS) are not configured.');
+  }
+
+  // Development-only mock email (Ethereal)
+  const testAccount = await nodemailer.createTestAccount();
+  return {
+    transporter: nodemailer.createTransport({
+      host: 'smtp.ethereal.email',
       port: 587,
       secure: false,
       auth: {
         user: testAccount.user,
         pass: testAccount.pass,
       },
-    });
-  }
+    }),
+    sender: testAccount.user,
+    isMock: true,
+  };
 };
 
 function escapeHtml(str) {
@@ -52,7 +64,7 @@ const sendFeedbackNotificationEmail = async (feedback, screenshotBuffer = null) 
       return { ok: false, error: 'FEEDBACK_EMAIL_TO / GMAIL_USER is not configured' };
     }
 
-    const transporter = await createTransporter();
+    const { transporter } = await createTransporter();
     const categoryLabel = CATEGORY_LABELS[feedback.category] || 'Feedback';
     const subject = `[FileShare ${categoryLabel}] ${feedback.title}`;
 
@@ -147,35 +159,65 @@ const sendFeedbackNotificationEmail = async (feedback, screenshotBuffer = null) 
   }
 };
 
-const sendOtpEmail = async (toEmail, otp) => {
+const sendOtpEmail = async (toEmail, otp, { purpose = 'registration' } = {}) => {
   try {
-    const transporter = await createTransporter();
-    
-    const info = await transporter.sendMail({
-      from: '"College File Sharing" <noreply@collegefiles.local>',
+    const { transporter, sender } = await createTransporter();
+    const fromAddress =
+      process.env.EMAIL_FROM ||
+      process.env.FEEDBACK_EMAIL_FROM ||
+      sender;
+
+    const actionTitle =
+      purpose === 'password_reset'
+        ? 'Password Reset Verification'
+        : purpose === 'email_change'
+        ? 'Confirm Your New Email Address'
+        : 'Verify Your FileShare Account';
+
+    const subject =
+      purpose === 'password_reset'
+        ? 'FileShare Password Reset Code'
+        : purpose === 'email_change'
+        ? 'FileShare Email Change Verification Code'
+        : 'Your FileShare Verification Code';
+
+    const html = `
+      <div style="background:#090909;color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
+        <div style="max-width:520px;margin:0 auto;background:#151515;border:1px solid #303030;border-radius:12px;overflow:hidden;">
+          <div style="padding:20px 24px;border-bottom:1px solid #262626;background:#1A1A1A;">
+            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#FF8500;color:#090909;font-size:11px;font-weight:700;letter-spacing:0.04em;">FILESHARE</span>
+            <h2 style="margin:10px 0 0;font-size:18px;font-weight:600;color:#FFFFFF;">${escapeHtml(actionTitle)}</h2>
+          </div>
+          <div style="padding:24px;">
+            <p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#D4D4D4;">
+              Use the 6-digit verification code below to complete your verification. This code expires in <strong>10 minutes</strong>.
+            </p>
+            <div style="margin:20px 0;padding:16px;border-radius:10px;background:#0D0D0D;border:1px solid #303030;text-align:center;">
+              <span style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#FF8500;">${escapeHtml(otp)}</span>
+            </div>
+            <p style="margin:0 0 10px;font-size:12.5px;line-height:1.5;color:#A0A0A0;">
+              For your security, never share this code with anyone. FileShare support will never ask for your verification code.
+            </p>
+            <p style="margin:0;font-size:12.5px;line-height:1.5;color:#737373;">
+              If you did not request this code, you can safely ignore this email.
+            </p>
+          </div>
+        </div>
+      </div>
+    `.trim();
+
+    await transporter.sendMail({
+      from: `"FileShare" <${fromAddress}>`,
       to: toEmail,
-      subject: "Your Registration OTP",
-      text: `Your OTP for registration is: ${otp}. It will expire in 10 minutes.`,
-      html: `<div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
-        <h2>College File Sharing Verification</h2>
-        <p>Your one-time password (OTP) for registration is:</p>
-        <h1 style="background: #f4f4f5; padding: 10px; border-radius: 5px; text-align: center; letter-spacing: 5px; color: #4f46e5;">${otp}</h1>
-        <p>This code will expire in 10 minutes. Do not share it with anyone.</p>
-      </div>`
+      subject,
+      text: `Your FileShare verification code is: ${otp}. It expires in 10 minutes. Never share this code with anyone. If you did not request this, you can safely ignore this email.`,
+      html,
     });
 
-    if (!process.env.SMTP_USER) {
-      console.log("\n=======================================================\n");
-      console.log(" MOCK EMAIL SENT!\n");
-      console.log(" --> YOUR REGISTRATION OTP IS: " + otp + " <--\n");
-      console.log(" (View full email here: %s)", nodemailer.getTestMessageUrl(info));
-      console.log("\n=======================================================\n");
-    }
-    
-    return true;
+    return { ok: true };
   } catch (error) {
-    console.error("Error sending email:", error);
-    return false;
+    console.error(`[OTP Email] Delivery failed (purpose=${purpose}):`, error?.code || error?.message || 'Unknown error');
+    return { ok: false, error: error?.message || 'Email delivery failed' };
   }
 };
 
