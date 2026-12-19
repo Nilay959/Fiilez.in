@@ -1018,7 +1018,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
                 <span>{error}</span>
               </div>
             )}
-            {successMsg && (
+            {successMsg && view !== "verify" && (
               <div className="auth-feedback-banner success">
                 <Check size={15} />
                 <span>{successMsg}</span>
