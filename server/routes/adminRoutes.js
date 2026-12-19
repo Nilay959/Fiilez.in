@@ -51,7 +51,7 @@ function getFileCategory(originalName, mimeType) {
   return 'Other';
 }
 
-// Helper: Scope files strictly to existing groups and existing uploaders (keeps DB, Groups, R2, and Admin in sync)
+// Helper: Scope files strictly to existing groups, existing uploaders, and ready/legacy files (keeps DB, Groups, R2, and Admin in sync)
 async function getActiveFileScopeQuery() {
   const [groupIds, userIds] = await Promise.all([
     Group.distinct('_id'),
@@ -60,6 +60,11 @@ async function getActiveFileScopeQuery() {
   return {
     groupId: { $in: groupIds },
     uploadedBy: { $in: userIds },
+    $or: [
+      { uploadStatus: 'ready' },
+      { uploadStatus: { $exists: false } },
+      { uploadStatus: null },
+    ],
   };
 }
 
@@ -134,7 +139,7 @@ router.get('/metrics', async (req, res) => {
     const avgFileSizeBytes = storageAgg[0]?.avgBytes || 0;
 
     // 3. Storage Breakdown by Category
-    const allFiles = await File.find().select('originalName mimeType fileSize').lean();
+    const allFiles = await File.find(activeFileScope).select('originalName mimeType fileSize').lean();
     const categoryMap = {};
 
     allFiles.forEach((file) => {
@@ -168,7 +173,7 @@ router.get('/metrics', async (req, res) => {
 
     const trendPromises = past7Days.map(async (day) => {
       const [uploads, activities, activeDayUsers] = await Promise.all([
-        File.find({ createdAt: { $gte: day.start, $lte: day.end } }).select('fileSize').lean(),
+        File.find({ $and: [activeFileScope, { createdAt: { $gte: day.start, $lte: day.end } }] }).select('fileSize').lean(),
         Activity.countDocuments({ createdAt: { $gte: day.start, $lte: day.end } }),
         Activity.find({ createdAt: { $gte: day.start, $lte: day.end } }).distinct('userId'),
       ]);
@@ -250,6 +255,7 @@ router.get('/users', async (req, res) => {
 
     // Aggregate user details: groups count, files uploaded count, total storage
     const userIds = users.map((u) => u._id);
+    const activeFileScope = await getActiveFileScopeQuery();
 
     const [groupMemberships, fileStats] = await Promise.all([
       GroupMember.aggregate([
@@ -257,7 +263,7 @@ router.get('/users', async (req, res) => {
         { $group: { _id: '$userId', count: { $sum: 1 } } },
       ]),
       File.aggregate([
-        { $match: { uploadedBy: { $in: userIds } } },
+        { $match: { $and: [activeFileScope, { uploadedBy: { $in: userIds } }] } },
         {
           $group: {
             _id: '$uploadedBy',
@@ -508,6 +514,7 @@ router.get('/groups', async (req, res) => {
       .lean();
 
     const groupIds = groups.map((g) => g._id);
+    const activeFileScope = await getActiveFileScopeQuery();
 
     // Aggregate members and storage per group
     const [memberAgg, fileAgg] = await Promise.all([
@@ -516,7 +523,7 @@ router.get('/groups', async (req, res) => {
         { $group: { _id: '$groupId', count: { $sum: 1 } } },
       ]),
       File.aggregate([
-        { $match: { groupId: { $in: groupIds } } },
+        { $match: { $and: [activeFileScope, { groupId: { $in: groupIds } }] } },
         {
           $group: {
             _id: '$groupId',
@@ -637,7 +644,9 @@ router.get('/files', async (req, res) => {
     if (sort === 'smallest') sortOption = { fileSize: 1 };
 
     const activeFileScope = await getActiveFileScopeQuery();
-    const finalQuery = { ...activeFileScope, ...query };
+    const finalQuery = Object.keys(query).length > 0
+      ? { $and: [activeFileScope, query] }
+      : activeFileScope;
 
     const files = await File.find(finalQuery)
       .populate('uploadedBy', 'name email avatar')

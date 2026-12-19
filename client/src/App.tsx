@@ -756,6 +756,28 @@ export function AppContent() {
   };
 
   const isPublicInfoRoute = normalizedPath in PUBLIC_PAGE_META;
+  const isAuthRoute =
+    normalizedPath === "/login" ||
+    normalizedPath === "/register" ||
+    normalizedPath === "/verify" ||
+    normalizedPath === "/forgot-password" ||
+    normalizedPath === "/reset-password";
+  const isPublicRoute =
+    normalizedPath === "/" ||
+    normalizedPath === "/support" ||
+    isPublicInfoRoute ||
+    isAuthRoute;
+
+  useEffect(() => {
+    if (!isAuthenticated && (getAuthToken() || getUserInfo())) {
+      removeAuthToken();
+      localStorage.removeItem("user");
+    }
+    if (!isAuthenticated && !isPublicRoute) {
+      sessionStorage.setItem("redirect_after_login", currentPath);
+      navigate("/login", true);
+    }
+  }, [isAuthenticated, isPublicRoute, currentPath, navigate]);
 
   useEffect(() => {
     const upsertMeta = (name: string, content: string) => {
@@ -883,13 +905,6 @@ export function AppContent() {
   }
 
   // 2. PUBLIC AUTH ROUTES: '/login', '/register', '/verify', '/forgot-password', '/reset-password'
-  const isAuthRoute =
-    normalizedPath === "/login" ||
-    normalizedPath === "/register" ||
-    normalizedPath === "/verify" ||
-    normalizedPath === "/forgot-password" ||
-    normalizedPath === "/reset-password";
-
   if (isAuthRoute) {
     // If user is already authenticated, redirect them to /app
     if (isAuthenticated) {
@@ -906,14 +921,20 @@ export function AppContent() {
     );
   }
 
+  // Redirect any unauthenticated visitor on protected/non-public routes directly to Sign In
+  if (!isAuthenticated) {
+    return (
+      <>
+        <PageLoadingBar active={isPageLoading} />
+        <div key="auth-redirect" className="page-transition-wrap">
+          <AuthPage onAuthSuccess={handleAuthSuccess} onNavigate={navigate} />
+        </div>
+      </>
+    );
+  }
+
   // 3. ADMIN CONSOLE ROUTE: '/admin'
   if (normalizedPath.startsWith("/admin")) {
-    // If not authenticated, save destination and redirect to /login
-    if (!isAuthenticated) {
-      sessionStorage.setItem("redirect_after_login", currentPath);
-      navigate("/login", true);
-      return null;
-    }
 
     // Standalone Preview Route (/app/preview/:fileId) when dragged to a new tab or window
     const standalonePreviewMatch = currentPath.match(/^\/app\/preview\/([a-zA-Z0-9_-]+)/);
@@ -966,12 +987,6 @@ export function AppContent() {
 
   // 3b. ACCOUNT MANAGEMENT ROUTE: '/account'
   if (normalizedPath === "/account") {
-    if (!isAuthenticated) {
-      sessionStorage.setItem("redirect_after_login", currentPath);
-      navigate("/login", true);
-      return null;
-    }
-
     return (
       <>
         <PageLoadingBar active={isPageLoading} />
@@ -994,12 +1009,6 @@ export function AppContent() {
   // 3c. AI STUDY ASSISTANT ROUTE: '/ai-study/:fileId'
   const aiStudyMatch = normalizedPath.match(/^\/ai-study\/([a-zA-Z0-9_-]+)/);
   if (aiStudyMatch) {
-    if (!isAuthenticated) {
-      sessionStorage.setItem("redirect_after_login", currentPath);
-      navigate("/login", true);
-      return null;
-    }
-
     return (
       <>
         <PageLoadingBar active={isPageLoading} />
@@ -1015,13 +1024,6 @@ export function AppContent() {
 
   // 4. PROTECTED ROUTES: Starts with '/app'
   if (normalizedPath.startsWith("/app")) {
-    // If not authenticated, save destination and redirect to /login
-    if (!isAuthenticated) {
-      sessionStorage.setItem("redirect_after_login", currentPath);
-      navigate("/login", true);
-      return null;
-    }
-
     // Standalone Preview Route (/app/preview/:fileId) when dragged to a new tab or window
     const standalonePreviewMatch = currentPath.match(/^\/app\/preview\/([a-zA-Z0-9_-]+)/);
     if (standalonePreviewMatch) {
