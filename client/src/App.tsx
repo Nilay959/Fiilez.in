@@ -10,6 +10,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { AccountPage } from "./pages/AccountPage";
 import { AIStudyPage } from "./pages/AIStudyPage";
 import { PublicPageView, PublicPageRoute } from "./pages/PublicPages";
+import { InvitePreviewPage } from "./pages/InvitePreviewPage";
 import { FeedbackPage } from "./pages/FeedbackPage";
 import { FeedbackWidget } from "./components/FeedbackWidget";
 import { ToastProvider, useToast } from "./components/Toast/ToastContext";
@@ -265,9 +266,16 @@ export function AppContent() {
       queryClient.setQueryData(["auth-me", newId], authUser);
     }
 
-    // Check if user was trying to access a protected URL before being redirected to login
+    // Check if user was trying to access a protected URL or invitation before being redirected to login
     const savedRedirect = sessionStorage.getItem("redirect_after_login");
-    if (savedRedirect && (savedRedirect.startsWith("/app") || savedRedirect.startsWith("/account") || savedRedirect.startsWith("/admin") || savedRedirect.startsWith("/ai-study"))) {
+    if (
+      savedRedirect &&
+      (savedRedirect.startsWith("/app") ||
+        savedRedirect.startsWith("/account") ||
+        savedRedirect.startsWith("/admin") ||
+        savedRedirect.startsWith("/ai-study") ||
+        savedRedirect.startsWith("/invite/"))
+    ) {
       sessionStorage.removeItem("redirect_after_login");
       navigate(savedRedirect);
     } else {
@@ -762,11 +770,14 @@ export function AppContent() {
     normalizedPath === "/verify" ||
     normalizedPath === "/forgot-password" ||
     normalizedPath === "/reset-password";
+  const inviteMatch = currentPath.match(/^\/invite\/([^/?#]+)/);
+  const isInviteRoute = Boolean(inviteMatch);
   const isPublicRoute =
     normalizedPath === "/" ||
     normalizedPath === "/support" ||
     isPublicInfoRoute ||
-    isAuthRoute;
+    isAuthRoute ||
+    isInviteRoute;
 
   useEffect(() => {
     if (!isAuthenticated && (getAuthToken() || getUserInfo())) {
@@ -862,6 +873,23 @@ export function AppContent() {
   if (normalizedPath === "/support") {
     navigate("/feedback", true);
     return null;
+  }
+
+  // 1a. GROUP INVITATION PREVIEW ROUTE: '/invite/:token' (Accessible logged-in or logged-out)
+  if (inviteMatch) {
+    return (
+      <>
+        <PageLoadingBar active={isPageLoading} />
+        <div key={`invite-${inviteMatch[1]}`} className="page-transition-wrap">
+          <InvitePreviewPage
+            token={decodeURIComponent(inviteMatch[1])}
+            user={user}
+            isAuthenticated={isAuthenticated}
+            onNavigate={navigate}
+          />
+        </div>
+      </>
+    );
   }
 
   // 1b. PUBLIC INFO & SUPPORT ROUTES (Accessible without login)

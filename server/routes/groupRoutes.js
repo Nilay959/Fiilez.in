@@ -3,12 +3,18 @@ const router = express.Router();
 const crypto = require('crypto');
 const Group = require('../models/Group');
 const GroupMember = require('../models/GroupMember');
+const GroupInvitation = require('../models/GroupInvitation');
 const File = require('../models/File');
 const Activity = require('../models/Activity');
 const User = require('../models/User');
 const { requireAuth } = require('../middleware/auth');
 const { deleteFromR2 } = require('../services/storageService');
 const { deleteGroupAndAllAssets } = require('../services/cleanupService');
+const {
+  createGroupInvitation,
+  decryptInvitationToken,
+  buildInvitationUrl,
+} = require('../services/invitationService');
 
 // Generate unique 8-character uppercase invite code (e.g., CS5X8K2P)
 const generateInviteCode = async () => {
@@ -53,13 +59,22 @@ router.post('/', requireAuth, async (req, res) => {
       joinedAt: new Date(),
     });
 
-    // Record activity
-    await Activity.create({
-      userId: req.user.id,
-      groupId: group._id,
-      action: 'created_group',
-      details: `Created the group "${group.name}"`,
-    });
+    // Record activity & create initial invitation link
+    await Promise.all([
+      Activity.create({
+        userId: req.user.id,
+        groupId: group._id,
+        action: 'created_group',
+        details: `Created the group "${group.name}"`,
+      }),
+      createGroupInvitation({
+        groupId: group._id,
+        createdBy: req.user.id,
+        req,
+      }).catch((err) => {
+        console.warn('Initial group invitation creation warning:', err.message);
+      }),
+    ]);
 
     res.status(201).json({
       group: {
@@ -416,6 +431,220 @@ router.get('/:id/activity', requireAuth, async (req, res) => {
   } catch (error) {
     console.error('Fetch group activity error:', error);
     res.status(500).json({ message: error.message || 'Failed to fetch activity' });
+  }
+});
+
+// 10. Get active group invitation link & status (Group Members)
+router.get('/:id/invitation', requireAuth, async (req, res) => {
+  try {
+    const group = await Group.findById(req.params.id).lean();
+    if (!group) return res.status(404).json({ message: 'Group not found' });
+
+    const membership = await GroupMember.findOne({
+      userId: req.user.id,
+      groupId: group._id,
+    }).lean();
+    if (!membership) {
+      return res.status(403).json({ message: 'You are not a member of this group' });
+    }
+
+    const isAdmin = membership.role === 'admin';
+    const activeInv = await GroupInvitation.findOne({
+      groupId: group._id,
+      status: 'active',
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (activeInv) {
+      const isExpired = Boolean(activeInv.expiresAt && new Date(activeInv.expiresAt).getTime() <= Date.now());
+      if (isExpired) {
+        return res.json({
+          status: 'expired',
+          inviteUrl: null,
+          expiresAt: activeInv.expiresAt,
+          createdAt: activeInv.createdAt,
+          useCount: activeInv.useCount || 0,
+          isAdmin,
+        });
+      }
+
+      const rawToken = decryptInvitationToken(activeInv.tokenEncrypted);
+      if (rawToken) {
+        return res.json({
+          status: 'active',
+          inviteUrl: buildInvitationUrl(rawToken, req),
+          expiresAt: activeInv.expiresAt || null,
+          createdAt: activeInv.createdAt,
+          useCount: activeInv.useCount || 0,
+          isAdmin,
+        });
+      }
+    }
+
+    const hasRevoked = await GroupInvitation.exists({
+      groupId: group._id,
+      status: 'revoked',
+    });
+
+    // Legacy groups created before GroupInvitation get an initial active link automatically when an admin views
+    if (!hasRevoked && isAdmin) {
+      const created = await createGroupInvitation({
+        groupId: group._id,
+        createdBy: req.user.id,
+        req,
+      });
+      return res.json({
+        ...created,
+        isAdmin,
+      });
+    }
+
+    return res.json({
+      status: hasRevoked ? 'revoked' : 'none',
+      inviteUrl: null,
+      expiresAt: null,
+      isAdmin,
+    });
+  } catch (error) {
+    console.error('Get group invitation error:', error);
+    res.status(500).json({ message: error.message || 'Failed to load group invitation' });
+  }
+});
+
+// 11. Create or ensure an active group invitation link (Group Admin only)
+router.post('/:id/invitation', requireAuth, async (req, res) => {
+  try {
+    const group = await Group.findById(req.params.id).lean();
+    if (!group) return res.status(404).json({ message: 'Group not found' });
+
+    const membership = await GroupMember.findOne({
+      userId: req.user.id,
+      groupId: group._id,
+      role: 'admin',
+    }).lean();
+    if (!membership) {
+      return res.status(403).json({ message: 'Only group admins can create invitation links' });
+    }
+
+    const { expiresInDays = null } = req.body || {};
+    const parsedExpiry =
+      typeof expiresInDays === 'number' && expiresInDays > 0 && expiresInDays <= 365
+        ? expiresInDays
+        : null;
+
+    const existingActive = await GroupInvitation.findOne({
+      groupId: group._id,
+      status: 'active',
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (
+      existingActive &&
+      (!existingActive.expiresAt || new Date(existingActive.expiresAt).getTime() > Date.now())
+    ) {
+      const rawToken = decryptInvitationToken(existingActive.tokenEncrypted);
+      if (rawToken) {
+        return res.json({
+          status: 'active',
+          inviteUrl: buildInvitationUrl(rawToken, req),
+          expiresAt: existingActive.expiresAt || null,
+          createdAt: existingActive.createdAt,
+          useCount: existingActive.useCount || 0,
+          isAdmin: true,
+        });
+      }
+    }
+
+    const created = await createGroupInvitation({
+      groupId: group._id,
+      createdBy: req.user.id,
+      expiresInDays: parsedExpiry,
+      revokeExisting: true,
+      req,
+    });
+
+    return res.status(201).json({
+      ...created,
+      isAdmin: true,
+      message: 'Group invitation link created.',
+    });
+  } catch (error) {
+    console.error('Create group invitation error:', error);
+    res.status(500).json({ message: error.message || 'Failed to create group invitation' });
+  }
+});
+
+// 12. Regenerate group invitation link (revokes previous links, Group Admin only)
+router.post('/:id/invitation/regenerate', requireAuth, async (req, res) => {
+  try {
+    const group = await Group.findById(req.params.id).lean();
+    if (!group) return res.status(404).json({ message: 'Group not found' });
+
+    const membership = await GroupMember.findOne({
+      userId: req.user.id,
+      groupId: group._id,
+      role: 'admin',
+    }).lean();
+    if (!membership) {
+      return res.status(403).json({ message: 'Only group admins can regenerate invitation links' });
+    }
+
+    const { expiresInDays = null } = req.body || {};
+    const parsedExpiry =
+      typeof expiresInDays === 'number' && expiresInDays > 0 && expiresInDays <= 365
+        ? expiresInDays
+        : null;
+
+    const created = await createGroupInvitation({
+      groupId: group._id,
+      createdBy: req.user.id,
+      expiresInDays: parsedExpiry,
+      revokeExisting: true,
+      req,
+    });
+
+    return res.status(201).json({
+      ...created,
+      isAdmin: true,
+      message: 'A new invitation link has been generated. Previous links are now revoked.',
+    });
+  } catch (error) {
+    console.error('Regenerate group invitation error:', error);
+    res.status(500).json({ message: error.message || 'Failed to regenerate group invitation' });
+  }
+});
+
+// 13. Revoke active group invitation link (Group Admin only)
+router.delete('/:id/invitation', requireAuth, async (req, res) => {
+  try {
+    const group = await Group.findById(req.params.id).lean();
+    if (!group) return res.status(404).json({ message: 'Group not found' });
+
+    const membership = await GroupMember.findOne({
+      userId: req.user.id,
+      groupId: group._id,
+      role: 'admin',
+    }).lean();
+    if (!membership) {
+      return res.status(403).json({ message: 'Only group admins can revoke invitation links' });
+    }
+
+    await GroupInvitation.updateMany(
+      { groupId: group._id, status: 'active' },
+      { $set: { status: 'revoked', revokedAt: new Date(), revokedBy: req.user.id } }
+    );
+
+    return res.json({
+      status: 'revoked',
+      inviteUrl: null,
+      isAdmin: true,
+      message: 'Group invitation link has been revoked.',
+    });
+  } catch (error) {
+    console.error('Revoke group invitation error:', error);
+    res.status(500).json({ message: error.message || 'Failed to revoke group invitation' });
   }
 });
 

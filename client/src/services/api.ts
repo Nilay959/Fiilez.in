@@ -56,6 +56,41 @@ export interface Group {
   fileCount?: number;
 }
 
+export interface GroupInvitationPreview {
+  ok: boolean;
+  code:
+    | 'VALID'
+    | 'GROUP_FULL'
+    | 'INVITATION_INVALID'
+    | 'INVITATION_REVOKED'
+    | 'INVITATION_EXPIRED'
+    | 'INVITATION_EXHAUSTED'
+    | 'GROUP_UNAVAILABLE'
+    | 'SERVER_ERROR';
+  message?: string;
+  alreadyMember?: boolean;
+  groupId?: string;
+  expiresAt?: string | null;
+  group?: {
+    name: string;
+    description?: string;
+    initials: string;
+    memberCount?: number;
+    ownerName?: string;
+    isFull?: boolean;
+  } | null;
+}
+
+export interface GroupInvitationManageInfo {
+  status: 'active' | 'revoked' | 'expired' | 'none';
+  inviteUrl: string | null;
+  expiresAt?: string | null;
+  createdAt?: string;
+  useCount?: number;
+  isAdmin?: boolean;
+  message?: string;
+}
+
 export interface GroupMemberItem {
   _id: string;
   memberId: string;
@@ -531,6 +566,72 @@ export const api = {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify({ inviteCode }),
+    });
+    if (!res.ok) throw new Error(await getError(res));
+    return res.json();
+  },
+
+  getInvitationPreview: async (token: string): Promise<GroupInvitationPreview> => {
+    const res = await fetchWithTimeout(`${API_URL}/invitations/${encodeURIComponent(token)}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => null);
+    if (data && typeof data === 'object' && 'ok' in data) {
+      return data as GroupInvitationPreview;
+    }
+    if (!res.ok) {
+      throw new Error(data?.message || 'Unable to validate invitation link.');
+    }
+    return data as GroupInvitationPreview;
+  },
+
+  joinByInvitationToken: async (
+    token: string
+  ): Promise<{ ok: boolean; alreadyMember: boolean; message: string; group: Group }> => {
+    const res = await fetch(`${API_URL}/invitations/${encodeURIComponent(token)}/join`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await getError(res));
+    return res.json();
+  },
+
+  getGroupInvitation: async (groupId: string): Promise<GroupInvitationManageInfo> => {
+    const res = await fetch(`${API_URL}/groups/${groupId}/invitation`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await getError(res));
+    return res.json();
+  },
+
+  createGroupInvitation: async (
+    groupId: string,
+    expiresInDays: number | null = null
+  ): Promise<GroupInvitationManageInfo> => {
+    const res = await fetch(`${API_URL}/groups/${groupId}/invitation`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ expiresInDays }),
+    });
+    if (!res.ok) throw new Error(await getError(res));
+    return res.json();
+  },
+
+  regenerateGroupInvitation: async (
+    groupId: string,
+    expiresInDays: number | null = null
+  ): Promise<GroupInvitationManageInfo> => {
+    const res = await fetch(`${API_URL}/groups/${groupId}/invitation/regenerate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ expiresInDays }),
+    });
+    if (!res.ok) throw new Error(await getError(res));
+    return res.json();
+  },
+
+  revokeGroupInvitation: async (groupId: string): Promise<GroupInvitationManageInfo> => {
+    const res = await fetch(`${API_URL}/groups/${groupId}/invitation`, {
+      method: 'DELETE',
+      headers: getHeaders(),
     });
     if (!res.ok) throw new Error(await getError(res));
     return res.json();

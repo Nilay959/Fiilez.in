@@ -5,6 +5,7 @@ const { deleteFromR2 } = require('./storageService');
 const File = require('../models/File');
 const Group = require('../models/Group');
 const GroupMember = require('../models/GroupMember');
+const GroupInvitation = require('../models/GroupInvitation');
 const Activity = require('../models/Activity');
 const DocumentAnalysis = require('../models/DocumentAnalysis');
 const DocumentChunk = require('../models/DocumentChunk');
@@ -59,6 +60,7 @@ async function deleteGroupAndAllAssets(groupId) {
   const groupConvIds = await AIConversation.find({ groupId }).distinct('_id');
   await Promise.all([
     File.deleteMany({ groupId }),
+    GroupInvitation.deleteMany({ groupId }),
     DocumentChunk.deleteMany({ fileId: { $in: groupFiles.map((f) => f._id) } }),
     AnalysisJob.deleteMany({ groupId }),
     DocumentAnalysis.deleteMany({ groupId }),
