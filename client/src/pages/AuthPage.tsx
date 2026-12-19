@@ -182,13 +182,17 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
     setLoading(true);
     try {
       const res = await api.completeGoogleSignup(pendingGoogleToken, password);
+      const masked = maskEmailAddress(res.email);
       setPendingGoogleToken("");
       setEmail(res.email);
+      setMaskedVerifyEmail(masked);
+      persistPendingVerify(res.email, masked);
+      setOtp(["", "", "", "", "", ""]);
       setResendCooldown(60);
       showToast({
         type: "info",
         title: "Verification code sent",
-        message: `Check ${res.email} for the 6-digit OTP.`,
+        message: `Check ${masked} for the 6-digit OTP.`,
       });
       switchView("verify");
     } catch (err: any) {
@@ -408,7 +412,18 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
     try {
       const res = await api.login({ email: email.trim(), password });
       if (res.requiresVerification) {
+        const targetEmail = res.email || email.trim();
+        const masked = (res as { maskedEmail?: string }).maskedEmail || maskEmailAddress(targetEmail);
+        setEmail(targetEmail);
+        setMaskedVerifyEmail(masked);
+        persistPendingVerify(targetEmail, masked);
+        setOtp(["", "", "", "", "", ""]);
         setResendCooldown(60);
+        showToast({
+          type: "info",
+          title: "Verification required",
+          message: res.message || `A verification code has been sent to ${masked}.`,
+        });
         setSuccessMsg(res.message || "Please verify your email address to sign in.");
         switchView("verify");
         return;
@@ -551,18 +566,29 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
 
   // 4. RESEND OTP
   const handleResendOtp = async () => {
-    if (resendCooldown > 0 || resending || !email.trim()) return;
+    if (resendCooldown > 0 || resending) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      showToast({
+        type: "error",
+        title: "Email required",
+        message: "Please enter your email address or go back to register/sign in again.",
+      });
+      return;
+    }
     setError("");
     setSuccessMsg("");
     setResending(true);
 
     try {
       const res = await api.resendOtp({
-        email: email.trim(),
+        email: trimmedEmail,
         purpose: view === "reset" ? "password_reset" : "registration",
       });
-      const masked = res.maskedEmail || maskEmailAddress(email.trim());
+      const masked = res.maskedEmail || maskEmailAddress(trimmedEmail);
       setMaskedVerifyEmail(masked);
+      persistPendingVerify(trimmedEmail, masked);
+      setOtp(["", "", "", "", "", ""]);
       setResendCooldown(60);
       setSuccessMsg(`A new 6-digit verification code has been sent to ${masked}.`);
       showToast({
@@ -570,6 +596,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
         title: "Verification code sent",
         message: `A new 6-digit code was sent to ${masked}.`,
       });
+      setTimeout(() => otpInputsRef.current[0]?.focus(), 50);
     } catch (err: any) {
       const msg = err.message || "Failed to resend code.";
       setError(msg);
@@ -1402,6 +1429,22 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
             {/* VIEW 3: EMAIL OTP VERIFICATION */}
             {view === "verify" && (
               <form onSubmit={handleVerifySubmit} className="auth-portal-form">
+                {!maskedVerifyEmail && (
+                  <div className="input-group">
+                    <label htmlFor="verify-email-fallback">Email Address</label>
+                    <div className="input-with-icon">
+                      <Mail className="input-icon" size={18} />
+                      <input
+                        id="verify-email-fallback"
+                        type="email"
+                        placeholder="Enter your registered email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="otp-inputs-grid" onPaste={handleOtpPaste}>
                   {otp.map((digit, i) => (
                     <input
