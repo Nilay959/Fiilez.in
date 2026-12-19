@@ -502,23 +502,6 @@ export function GroupInfoDrawer({
                   </button>
                 </div>
 
-                <div className="drawer-invite-link-status-row">
-                  <span>
-                    Link status:{" "}
-                    <strong style={{ color: invitationInfo?.status === "active" ? "#22c55e" : "#9ca3af" }}>
-                      {loadingInvite
-                        ? "Checking..."
-                        : invitationInfo?.status === "active"
-                          ? "Active"
-                          : invitationInfo?.status === "revoked"
-                            ? "Revoked"
-                            : invitationInfo?.status === "expired"
-                              ? "Expired"
-                              : "Not created"}
-                    </strong>
-                  </span>
-                </div>
-
                 {isAdmin && (
                   <div className="drawer-invite-admin-actions">
                     <button
