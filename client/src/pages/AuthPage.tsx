@@ -38,7 +38,13 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
   // Form Fields
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("fs_pending_verify_email") || "";
+    } catch {
+      return "";
+    }
+  });
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [agreedToTerms, setAgreedToTerms] = useState(false);
@@ -53,7 +59,27 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
   const [resending, setResending] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [pendingGoogleToken, setPendingGoogleToken] = useState("");
-  const [maskedVerifyEmail, setMaskedVerifyEmail] = useState("");
+  const [maskedVerifyEmail, setMaskedVerifyEmail] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("fs_pending_verify_masked") || "";
+    } catch {
+      return "";
+    }
+  });
+
+  const persistPendingVerify = (rawEmail: string, masked: string) => {
+    try {
+      window.sessionStorage.setItem("fs_pending_verify_email", rawEmail);
+      window.sessionStorage.setItem("fs_pending_verify_masked", masked);
+    } catch {}
+  };
+
+  const clearPendingVerify = () => {
+    try {
+      window.sessionStorage.removeItem("fs_pending_verify_email");
+      window.sessionStorage.removeItem("fs_pending_verify_masked");
+    } catch {}
+  };
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
@@ -67,6 +93,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
         const masked = res.maskedEmail || maskEmailAddress(res.email);
         setEmail(res.email);
         setMaskedVerifyEmail(masked);
+        persistPendingVerify(res.email, masked);
         setOtp(["", "", "", "", "", ""]);
         setResendCooldown(60);
         showToast({
@@ -105,6 +132,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
         const masked = res.maskedEmail || maskEmailAddress(res.email);
         setEmail(res.email);
         setMaskedVerifyEmail(masked);
+        persistPendingVerify(res.email, masked);
         setOtp(["", "", "", "", "", ""]);
         setResendCooldown(60);
         showToast({
@@ -464,6 +492,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
 
       const masked = res.maskedEmail || maskEmailAddress(trimmedEmail);
       setMaskedVerifyEmail(masked);
+      persistPendingVerify(trimmedEmail, masked);
       setOtp(["", "", "", "", "", ""]);
       setResendCooldown(60);
       switchView("verify");
@@ -495,6 +524,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
         otp: fullOtp,
       });
 
+      clearPendingVerify();
       setAuthToken(res.token);
       setUserInfo(res.user);
       showToast({
@@ -508,7 +538,6 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
     } catch (err: any) {
       const msg = err.message || "Invalid or expired code. Please request a new code.";
       const isExpired = msg.toLowerCase().includes("expired");
-      setError(msg);
       showToast({
         type: isExpired ? "warning" : "error",
         title: isExpired ? "OTP expired" : "Verification failed",
@@ -1012,7 +1041,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
             )}
 
             {/* Feedback Banners */}
-            {error && (
+            {error && view !== "verify" && (
               <div className="auth-feedback-banner error">
                 <XIcon size={15} />
                 <span>{error}</span>
