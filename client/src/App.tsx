@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, getAuthToken, getUserInfo, removeAuthToken, setUserInfo, User, Group, FileItem } from "./services/api";
+import { api, clearAdminReauthToken, getAuthToken, getUserInfo, removeAuthToken, setUserInfo, User, Group, FileItem } from "./services/api";
 
 // Public Pages
 import { LandingPage } from "./pages/LandingPage";
@@ -178,6 +178,7 @@ export function AppContent() {
     const handleUnauthorized = () => {
       clearAllUserCaches(queryClient);
       removeAuthToken();
+      clearAdminReauthToken();
       localStorage.removeItem("user");
       setUser(null);
       navigate("/login");
@@ -249,6 +250,7 @@ export function AppContent() {
   const handleLogout = () => {
     clearAllUserCaches(queryClient, userId);
     removeAuthToken();
+    clearAdminReauthToken();
     localStorage.removeItem("user");
     setUser(null);
     navigate("/login");

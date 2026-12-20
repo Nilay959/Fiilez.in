@@ -100,12 +100,34 @@ const uploadLimiter = rateLimit({
 /**
  * 4. Input Sanitization (Requirement 6, 7 & 15: NoSQL injection & XSS prevention)
  */
+function escapeRegex(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function sanitizeInput(req, res, next) {
   const sanitize = (obj) => {
     if (!obj || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) {
+      for (let i = 0; i < obj.length; i++) {
+        if (typeof obj[i] === 'string') {
+          obj[i] = obj[i]
+            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+            .replace(/javascript:/gi, '');
+        } else if (obj[i] && typeof obj[i] === 'object') {
+          sanitize(obj[i]);
+        }
+      }
+      return obj;
+    }
     for (const key of Object.keys(obj)) {
-      // Prevent NoSQL query injection by blocking '$' and '.' in object keys
-      if (key.startsWith('$') || key.includes('.')) {
+      // Prevent NoSQL query injection and prototype pollution
+      if (
+        key.startsWith('$') ||
+        key.includes('.') ||
+        key === '__proto__' ||
+        key === 'constructor' ||
+        key === 'prototype'
+      ) {
         delete obj[key];
         continue;
       }
@@ -185,5 +207,6 @@ module.exports = {
   otpLimiter,
   uploadLimiter,
   sanitizeInput,
+  escapeRegex,
   corsOptions,
 };

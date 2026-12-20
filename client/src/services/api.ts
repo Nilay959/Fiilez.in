@@ -361,8 +361,12 @@ async function readResponsePayload(res: Response): Promise<{ rawText: string; da
 async function createApiError(res: Response): Promise<Error & { status?: number }> {
   if (res.status === 401) {
     removeAuthToken();
+    clearAdminReauthToken();
     localStorage.removeItem('user');
     window.dispatchEvent(new Event('auth:unauthorized'));
+  } else if (res.status === 428) {
+    clearAdminReauthToken();
+    window.dispatchEvent(new Event('admin:reauth-required'));
   }
   const { rawText, data } = await readResponsePayload(res);
 
@@ -412,6 +416,33 @@ async function parseAuthResponse<T>(res: Response, fallbackMessage: string): Pro
 }
 
 const getHeaders = () => ({ ...authHeaders(), 'Content-Type': 'application/json' });
+
+const ADMIN_REAUTH_KEY = 'fs_admin_reauth_token';
+export const getAdminReauthToken = (): string | null => {
+  try {
+    return window.sessionStorage.getItem(ADMIN_REAUTH_KEY);
+  } catch {
+    return null;
+  }
+};
+export const setAdminReauthToken = (token: string) => {
+  try {
+    window.sessionStorage.setItem(ADMIN_REAUTH_KEY, token);
+  } catch {}
+};
+export const clearAdminReauthToken = () => {
+  try {
+    window.sessionStorage.removeItem(ADMIN_REAUTH_KEY);
+  } catch {}
+};
+
+const getAdminHeaders = (): Record<string, string> => {
+  const reauth = getAdminReauthToken();
+  return {
+    ...getHeaders(),
+    ...(reauth ? { 'X-Admin-Reauth': reauth } : {}),
+  };
+};
 
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit, timeoutMs = 15000): Promise<Response> {
   const controller = new AbortController();
@@ -1199,8 +1230,20 @@ export const api = {
   // ==============================================================
   // WEBSITE PLATFORM ADMINISTRATOR ENDPOINTS
   // ==============================================================
+  adminReauth: async (password: string): Promise<{ reauthToken: string; expiresInSec: number; verified: boolean }> => {
+    const res = await fetch(`${API_URL}/admin/reauth`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ password }),
+    });
+    if (!res.ok) throw await createApiError(res);
+    const data = await res.json();
+    if (data?.reauthToken) setAdminReauthToken(data.reauthToken);
+    return data;
+  },
+
   getAdminMetrics: async (): Promise<AdminMetrics> => {
-    const res = await fetch(`${API_URL}/admin/metrics`, { headers: getHeaders() });
+    const res = await fetch(`${API_URL}/admin/metrics`, { headers: getAdminHeaders() });
     if (!res.ok) throw await createApiError(res);
     return res.json();
   },
@@ -1211,7 +1254,7 @@ export const api = {
     if (params?.status && params.status !== 'all') query.append('status', params.status);
     if (params?.role && params.role !== 'all') query.append('role', params.role);
 
-    const res = await fetch(`${API_URL}/admin/users?${query.toString()}`, { headers: getHeaders() });
+    const res = await fetch(`${API_URL}/admin/users?${query.toString()}`, { headers: getAdminHeaders() });
     if (!res.ok) throw await createApiError(res);
     return res.json();
   },
@@ -1219,7 +1262,7 @@ export const api = {
   updateAdminUserStatus: async (userId: string, isActive: boolean): Promise<{ message: string; user: any }> => {
     const res = await fetch(`${API_URL}/admin/users/${userId}/status`, {
       method: 'PUT',
-      headers: getHeaders(),
+      headers: getAdminHeaders(),
       body: JSON.stringify({ isActive }),
     });
     if (!res.ok) throw await createApiError(res);
@@ -1229,7 +1272,7 @@ export const api = {
   updateAdminUserRole: async (userId: string, role: 'user' | 'admin'): Promise<{ message: string; user: any }> => {
     const res = await fetch(`${API_URL}/admin/users/${userId}/role`, {
       method: 'PUT',
-      headers: getHeaders(),
+      headers: getAdminHeaders(),
       body: JSON.stringify({ role }),
     });
     if (!res.ok) throw await createApiError(res);
@@ -1239,7 +1282,7 @@ export const api = {
   deleteAdminUser: async (userId: string): Promise<{ success: boolean; message: string }> => {
     const res = await fetch(`${API_URL}/admin/users/${userId}`, {
       method: 'DELETE',
-      headers: getHeaders(),
+      headers: getAdminHeaders(),
     });
     if (!res.ok) throw await createApiError(res);
     return res.json();
@@ -1249,7 +1292,7 @@ export const api = {
     const query = new URLSearchParams();
     if (params?.search) query.append('search', params.search);
 
-    const res = await fetch(`${API_URL}/admin/groups?${query.toString()}`, { headers: getHeaders() });
+    const res = await fetch(`${API_URL}/admin/groups?${query.toString()}`, { headers: getAdminHeaders() });
     if (!res.ok) throw await createApiError(res);
     return res.json();
   },
@@ -1257,7 +1300,7 @@ export const api = {
   deleteAdminGroup: async (groupId: string): Promise<{ success: boolean; message: string }> => {
     const res = await fetch(`${API_URL}/admin/groups/${groupId}`, {
       method: 'DELETE',
-      headers: getHeaders(),
+      headers: getAdminHeaders(),
     });
     if (!res.ok) throw await createApiError(res);
     return res.json();
@@ -1269,7 +1312,7 @@ export const api = {
     if (params?.type && params.type !== 'all') query.append('type', params.type);
     if (params?.sort) query.append('sort', params.sort);
 
-    const res = await fetch(`${API_URL}/admin/files?${query.toString()}`, { headers: getHeaders() });
+    const res = await fetch(`${API_URL}/admin/files?${query.toString()}`, { headers: getAdminHeaders() });
     if (!res.ok) throw await createApiError(res);
     return res.json();
   },
@@ -1277,7 +1320,7 @@ export const api = {
   deleteAdminFile: async (fileId: string): Promise<{ success: boolean; message: string }> => {
     const res = await fetch(`${API_URL}/admin/files/${fileId}`, {
       method: 'DELETE',
-      headers: getHeaders(),
+      headers: getAdminHeaders(),
     });
     if (!res.ok) throw await createApiError(res);
     return res.json();
@@ -1438,13 +1481,13 @@ export const api = {
     if (params?.category && params.category !== 'all') query.append('category', params.category);
     if (params?.limit) query.append('limit', String(params.limit));
 
-    const res = await fetch(`${API_URL}/admin/logs?${query.toString()}`, { headers: getHeaders() });
+    const res = await fetch(`${API_URL}/admin/logs?${query.toString()}`, { headers: getAdminHeaders() });
     if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getAdminAI: async (): Promise<AdminAITelemetry> => {
-    const res = await fetch(`${API_URL}/admin/ai`, { headers: getHeaders() });
+    const res = await fetch(`${API_URL}/admin/ai`, { headers: getAdminHeaders() });
     if (!res.ok) throw await createApiError(res);
     return res.json();
   },
@@ -1474,7 +1517,7 @@ export const api = {
   },
 
   getAdminStorage: async (): Promise<AdminStorageTelemetry> => {
-    const res = await fetch(`${API_URL}/admin/storage`, { headers: getHeaders() });
+    const res = await fetch(`${API_URL}/admin/storage`, { headers: getAdminHeaders() });
     if (!res.ok) throw await createApiError(res);
     return res.json();
   },

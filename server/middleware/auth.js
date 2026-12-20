@@ -57,6 +57,7 @@ const requireAuth = async (req, res, next) => {
       role: user.role,
       avatar: user.avatar,
       isVerified: user.isVerified,
+      tokenVersion: currentTokenVersion,
     };
 
     next();

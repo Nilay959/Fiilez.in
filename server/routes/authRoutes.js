@@ -277,9 +277,9 @@ router.post('/resend-otp', otpLimiter, async (req, res) => {
 // ==============================================================
 router.post('/login', authLimiter, async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
@@ -500,8 +500,8 @@ router.get('/me', requireAuth, async (req, res) => {
 // ==============================================================
 router.put('/profile', requireAuth, async (req, res) => {
   try {
-    const { name, avatar, password } = req.body;
-    const user = await User.findById(req.user.id);
+    const { name, avatar, password, currentPassword } = req.body || {};
+    const user = await User.findById(req.user.id).select('+password');
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     if (name !== undefined) {
@@ -515,11 +515,20 @@ router.put('/profile', requireAuth, async (req, res) => {
       user.avatar = String(avatar).trim();
     }
 
-    if (password) {
-      if (!validatePasswordStrength(password)) {
+    if (password !== undefined && password !== '') {
+      if (typeof password !== 'string' || !validatePasswordStrength(password)) {
         return res.status(400).json({
           message: 'New password must be at least 8 characters long and contain uppercase, lowercase, and numbers',
         });
+      }
+      if (user.password) {
+        if (typeof currentPassword !== 'string' || !currentPassword) {
+          return res.status(400).json({ message: 'Current password is required to set a new password' });
+        }
+        const matches = await bcrypt.compare(currentPassword, user.password);
+        if (!matches) {
+          return res.status(401).json({ message: 'Current password is incorrect' });
+        }
       }
       user.password = await bcrypt.hash(password, 12);
     }
@@ -746,6 +755,12 @@ router.post('/google/login', authLimiter, async (req, res) => {
 
     if (user.isActive === false) {
       return res.status(403).json({ message: 'This account has been deactivated. Please contact support.' });
+    }
+
+    if (user.role === 'admin') {
+      return res.status(403).json({
+        message: 'Administrator accounts must sign in with email and password.',
+      });
     }
 
     // Do not allow an unverified Google signup to bypass OTP verification

@@ -7,6 +7,7 @@ const Group = require('../models/Group');
 const GroupMember = require('../models/GroupMember');
 const Activity = require('../models/Activity');
 const { requireAuth } = require('../middleware/auth');
+const { escapeRegex } = require('../config/security');
 const mammoth = require('mammoth');
 const JSZip = require('jszip');
 const {
@@ -791,7 +792,7 @@ router.get('/group/:groupId', requireAuth, async (req, res) => {
     setNoCacheHeaders(res);
 
     if (q && q.trim()) {
-      query.originalName = { $regex: q.trim(), $options: 'i' };
+      query.originalName = { $regex: escapeRegex(q.trim().slice(0, 100)), $options: 'i' };
     }
 
     if (uploaderId) {
@@ -880,7 +881,7 @@ router.get('/', requireAuth, async (req, res) => {
     setNoCacheHeaders(res);
 
     if (q && q.trim()) {
-      query.originalName = { $regex: q.trim(), $options: 'i' };
+      query.originalName = { $regex: escapeRegex(q.trim().slice(0, 100)), $options: 'i' };
     }
 
     const typeFilter = getMimeCategoryFilter(type);
@@ -936,7 +937,7 @@ router.get('/my-uploads', requireAuth, async (req, res) => {
     setNoCacheHeaders(res);
 
     if (q && q.trim()) {
-      query.originalName = { $regex: q.trim(), $options: 'i' };
+      query.originalName = { $regex: escapeRegex(q.trim().slice(0, 100)), $options: 'i' };
     }
 
     const typeFilter = getMimeCategoryFilter(type);
@@ -985,7 +986,7 @@ router.get('/shared-with-me', requireAuth, async (req, res) => {
     setNoCacheHeaders(res);
 
     if (q && q.trim()) {
-      query.originalName = { $regex: q.trim(), $options: 'i' };
+      query.originalName = { $regex: escapeRegex(q.trim().slice(0, 100)), $options: 'i' };
     }
 
     const typeFilter = getMimeCategoryFilter(type);
@@ -1125,7 +1126,9 @@ router.get('/:id/preview', requireAuth, async (req, res) => {
       const result = await mammoth.convertToHtml({ buffer });
       previewHtml = (result.value || '')
         .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-        .replace(/\son\w+\s*=/gi, ' data-removed=');
+        .replace(/<(iframe|object|embed|svg|math|form|base|meta|link|style)\b[\s\S]*?(?:<\/\1>|\/?>)/gi, '')
+        .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/(href|src|action)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html):[\s\S]*?\2/gi, '$1=$2#$2');
     } else if (isPptx) {
       previewType = 'slides';
       const buffer = await getObjectBufferFromR2(file.storageKey, 30 * 1024 * 1024);

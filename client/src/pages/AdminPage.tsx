@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../components/Toast/ToastContext";
 import { BrandLogo } from "../components/BrandLogo";
@@ -44,6 +44,7 @@ import {
 
 import {
   api,
+  getAdminReauthToken,
   User,
   AdminMetrics,
   AdminUserItem,
@@ -67,6 +68,35 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<TabType>("metrics");
+  const [isReauthVerified, setIsReauthVerified] = useState<boolean>(() => Boolean(getAdminReauthToken()));
+  const [reauthPassword, setReauthPassword] = useState("");
+  const [reauthError, setReauthError] = useState("");
+  const [reauthLoading, setReauthLoading] = useState(false);
+
+  useEffect(() => {
+    const handleReauthRequired = () => {
+      setIsReauthVerified(false);
+    };
+    window.addEventListener("admin:reauth-required", handleReauthRequired);
+    return () => window.removeEventListener("admin:reauth-required", handleReauthRequired);
+  }, []);
+
+  const handleAdminReauthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reauthPassword || reauthLoading) return;
+    setReauthError("");
+    setReauthLoading(true);
+    try {
+      await api.adminReauth(reauthPassword);
+      setReauthPassword("");
+      setIsReauthVerified(true);
+      queryClient.invalidateQueries({ queryKey: ["admin-metrics"] });
+    } catch (err: any) {
+      setReauthError(err?.message || "Incorrect administrator password.");
+    } finally {
+      setReauthLoading(false);
+    }
+  };
 
   // Search and filter states
   const [userSearch, setUserSearch] = useState("");
@@ -105,7 +135,8 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
   } = useQuery<AdminMetrics>({
     queryKey: ["admin-metrics"],
     queryFn: api.getAdminMetrics,
-    refetchInterval: 60000, // Auto refresh every minute
+    enabled: isReauthVerified,
+    refetchInterval: isReauthVerified ? 60000 : false, // Auto refresh every minute when unlocked
   });
 
   // 2. Fetch Users
@@ -121,6 +152,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
         status: userStatusFilter,
         role: userRoleFilter,
       }),
+    enabled: isReauthVerified,
   });
 
   // 3. Fetch Groups
@@ -131,6 +163,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
   } = useQuery<AdminGroupItem[]>({
     queryKey: ["admin-groups", debouncedGroupSearch],
     queryFn: () => api.getAdminGroups({ search: debouncedGroupSearch }),
+    enabled: isReauthVerified,
   });
 
   // 4. Fetch Files
@@ -146,6 +179,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
         type: fileTypeFilter,
         sort: fileSortOrder,
       }),
+    enabled: isReauthVerified,
   });
 
   // 5. Fetch Storage Telemetry
@@ -156,7 +190,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
   } = useQuery<AdminStorageTelemetry>({
     queryKey: ["admin-storage"],
     queryFn: api.getAdminStorage,
-    enabled: activeTab === "storage" || activeTab === "metrics",
+    enabled: isReauthVerified && (activeTab === "storage" || activeTab === "metrics"),
   });
 
   // 6. Fetch System & Activity Logs
@@ -167,7 +201,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
   } = useQuery({
     queryKey: ["admin-logs", debouncedLogSearch, logCategory],
     queryFn: () => api.getAdminLogs({ search: debouncedLogSearch, category: logCategory, limit: 120 }),
-    enabled: activeTab === "logs",
+    enabled: isReauthVerified && activeTab === "logs",
   });
 
   // 7. Fetch AI Models, Limits & Telemetry
@@ -180,7 +214,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
   } = useQuery<AdminAITelemetry>({
     queryKey: ["admin-ai"],
     queryFn: api.getAdminAI,
-    enabled: activeTab === "ai" || activeTab === "metrics",
+    enabled: isReauthVerified && (activeTab === "ai" || activeTab === "metrics"),
   });
 
   // Manual refresh all (throttled to 1.5s to protect backend)
@@ -261,6 +295,73 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
   };
+
+  if (!isReauthVerified) {
+    return (
+      <div className="invite-page-shell">
+        <div className="invite-card">
+          <div className="invite-card-top">
+            <div className="invite-brand-btn" style={{ cursor: "default" }}>
+              <BrandLogo size={28} />
+              <span className="invite-brand-name">FileShare Admin</span>
+            </div>
+          </div>
+          <form onSubmit={handleAdminReauthSubmit} className="invite-card-body">
+            <div className="invite-group-header" style={{ marginBottom: 18 }}>
+              <div className="invite-group-avatar" aria-hidden="true">
+                <Shield size={24} />
+              </div>
+              <h1 className="invite-title">Verify Administrator Password</h1>
+              <p className="invite-desc">
+                Re-enter the password for <strong>{user?.email}</strong> to unlock the Admin Portal.
+              </p>
+            </div>
+
+            {reauthError && (
+              <div className="invite-inline-error" role="alert">
+                <AlertTriangle size={15} />
+                <span>{reauthError}</span>
+              </div>
+            )}
+
+            <div style={{ marginBottom: 16 }}>
+              <input
+                type="password"
+                className="group-invite-url-field"
+                style={{ width: "100%", fontFamily: "inherit" }}
+                placeholder="Enter administrator password"
+                value={reauthPassword}
+                onChange={(e) => {
+                  setReauthPassword(e.target.value);
+                  if (reauthError) setReauthError("");
+                }}
+                autoFocus
+                required
+              />
+            </div>
+
+            <div className="invite-actions-row">
+              <button
+                type="button"
+                className="invite-btn-secondary"
+                onClick={() => onNavigate("/app")}
+                disabled={reauthLoading}
+              >
+                Back to Workspace
+              </button>
+              <button
+                type="submit"
+                className="invite-btn-primary"
+                disabled={reauthLoading || !reauthPassword}
+              >
+                {reauthLoading ? "Verifying..." : "Unlock Admin"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="admin-portal-root">

@@ -3,8 +3,11 @@ const router = express.Router();
 const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
+const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
 
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { escapeRegex, authLimiter } = require('../config/security');
 const { deleteFromR2 } = require('../services/storageService');
 const { deleteFileAndAssets, deleteGroupAndAllAssets } = require('../services/cleanupService');
 
@@ -26,6 +29,94 @@ const { getLimits, getTodayDateKey } = require('../services/aiUsageService');
 
 // Protect all admin routes with authentication and website-admin check
 router.use(requireAuth, requireAdmin);
+
+const ADMIN_REAUTH_TTL_SEC = 15 * 60; // 15 minutes
+
+function getAdminReauthSecret() {
+  return process.env.ADMIN_REAUTH_SECRET || process.env.JWT_SECRET || 'dev_jwt_secret_must_change_in_production_32chars!';
+}
+
+function verifyAdminReauthToken(token, reqUser) {
+  if (!token || typeof token !== 'string') return false;
+  try {
+    const decoded = jwt.verify(token, getAdminReauthSecret());
+    if (decoded?.scope !== 'admin_reauth') return false;
+    if (String(decoded.id) !== String(reqUser.id)) return false;
+    if ((decoded.tokenVersion || 0) !== (reqUser.tokenVersion || 0)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Re-authenticate administrator using existing bcrypt password hash (rate-limited)
+router.post('/reauth', authLimiter, async (req, res) => {
+  try {
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || !password) {
+      return res.status(400).json({ message: 'Administrator password is required' });
+    }
+
+    const adminUser = await User.findById(req.user.id).select('+password role isActive tokenVersion').lean();
+    if (!adminUser || adminUser.role !== 'admin' || adminUser.isActive === false) {
+      return res.status(403).json({ message: 'Access denied: Administrator privileges required.' });
+    }
+    if (!adminUser.password) {
+      return res.status(403).json({
+        message: 'Administrator account must have a password configured.',
+      });
+    }
+
+    const isMatch = await bcrypt.compare(password, adminUser.password);
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Incorrect administrator password.' });
+    }
+
+    const reauthToken = jwt.sign(
+      {
+        id: adminUser._id.toString(),
+        tokenVersion: adminUser.tokenVersion || 0,
+        scope: 'admin_reauth',
+      },
+      getAdminReauthSecret(),
+      { expiresIn: ADMIN_REAUTH_TTL_SEC }
+    );
+
+    return res.json({
+      reauthToken,
+      expiresInSec: ADMIN_REAUTH_TTL_SEC,
+      verified: true,
+    });
+  } catch (error) {
+    console.error('Admin reauth error:', error.message);
+    return res.status(500).json({ message: 'Administrator verification failed.' });
+  }
+});
+
+router.get('/reauth/status', async (req, res) => {
+  const token = req.headers['x-admin-reauth'];
+  const verified = verifyAdminReauthToken(token, req.user);
+  if (!verified) {
+    return res.status(428).json({
+      verified: false,
+      reauthRequired: true,
+      message: 'Administrator password verification required.',
+    });
+  }
+  return res.json({ verified: true });
+});
+
+// Enforce fresh admin password re-authentication for all operational admin endpoints
+router.use((req, res, next) => {
+  const token = req.headers['x-admin-reauth'];
+  if (!verifyAdminReauthToken(token, req.user)) {
+    return res.status(428).json({
+      reauthRequired: true,
+      message: 'Administrator password verification required. Please re-enter your password.',
+    });
+  }
+  next();
+});
 
 // Helper: Format bytes into human-readable string
 function formatBytes(bytes) {
@@ -239,8 +330,8 @@ router.get('/users', async (req, res) => {
     const { search, status, role } = req.query;
 
     const query = {};
-    if (search && search.trim()) {
-      const term = search.trim();
+    if (typeof search === 'string' && search.trim()) {
+      const term = escapeRegex(search.trim().slice(0, 100));
       query.$or = [
         { name: { $regex: term, $options: 'i' } },
         { email: { $regex: term, $options: 'i' } },
@@ -499,8 +590,8 @@ router.get('/groups', async (req, res) => {
     const { search } = req.query;
     const query = {};
 
-    if (search && search.trim()) {
-      const term = search.trim();
+    if (typeof search === 'string' && search.trim()) {
+      const term = escapeRegex(search.trim().slice(0, 100));
       query.$or = [
         { name: { $regex: term, $options: 'i' } },
         { inviteCode: { $regex: term, $options: 'i' } },
@@ -603,8 +694,8 @@ router.get('/files', async (req, res) => {
     const { search, type, sort } = req.query;
     const query = {};
 
-    if (search && search.trim()) {
-      query.originalName = { $regex: search.trim(), $options: 'i' };
+    if (typeof search === 'string' && search.trim()) {
+      query.originalName = { $regex: escapeRegex(search.trim().slice(0, 100)), $options: 'i' };
     }
 
     if (type && type !== 'all') {
