@@ -7,6 +7,7 @@ import {
   Link2,
   Copy,
   Check,
+  Share2,
   Layers,
   Activity,
   Settings,
@@ -53,6 +54,7 @@ export function GroupInfoDrawer({
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [loadingActivity, setLoadingActivity] = useState(false);
   const [activityError, setActivityError] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [invitationInfo, setInvitationInfo] = useState<GroupInvitationManageInfo | null>(null);
   const [loadingInvite, setLoadingInvite] = useState(false);
@@ -163,10 +165,31 @@ export function GroupInfoDrawer({
   if (!group || !isOpen) return null;
 
   const memberCount = members.length || group.memberCount || 1;
+  const spacedInviteCode = group.inviteCode.split("").join(" ");
   const activeInviteUrl =
     invitationInfo?.status === "active" && invitationInfo.inviteUrl
       ? invitationInfo.inviteUrl
       : "";
+
+  // Copy invitation code handler
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(group.inviteCode);
+      setCopiedCode(true);
+      showToast({
+        type: "success",
+        title: "Code copied!",
+        message: "Permanent invitation code copied to clipboard.",
+      });
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      showToast({
+        type: "error",
+        title: "Copy failed",
+        message: "Unable to copy invitation code to clipboard.",
+      });
+    }
+  };
 
   // Copy invitation link handler
   const handleCopyLink = async () => {
@@ -194,6 +217,33 @@ export function GroupInfoDrawer({
         title: "Copy failed",
         message: "Unable to copy invitation link to clipboard.",
       });
+    }
+  };
+
+  // Share invitation link handler
+  const handleShareLink = async () => {
+    if (!activeInviteUrl) {
+      showToast({
+        type: "error",
+        title: "Link unavailable",
+        message: inviteError || "No active invitation link is available for this group.",
+      });
+      return;
+    }
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `Join ${group.name} on FileShare`,
+          text: `Join "${group.name}" on FileShare (Code: ${group.inviteCode})`,
+          url: activeInviteUrl,
+        });
+      } else {
+        await handleCopyLink();
+      }
+    } catch {
+      // User cancelled share sheet or share unavailable; fallback to copy
+      await handleCopyLink();
     }
   };
 
@@ -395,6 +445,50 @@ export function GroupInfoDrawer({
                     {copiedLink ? <Check size={15} /> : <Copy size={15} />}
                     <span>{copiedLink ? "Copied!" : "Copy Link"}</span>
                   </button>
+                  <button
+                    type="button"
+                    className="group-invite-share-btn"
+                    onClick={() => void handleShareLink()}
+                    disabled={loadingInvite || !activeInviteUrl}
+                  >
+                    <Share2 size={15} />
+                    <span>Share Link</span>
+                  </button>
+                </div>
+
+                <div className="group-invite-code-divider" />
+
+                <div className="group-invite-code-subrow">
+                  <div className="group-invite-code-label">
+                    <span>Invitation Code</span>{" "}
+                    <span className="invite-perm-muted">(Permanent)</span>
+                  </div>
+                  <div className="group-invite-minimal-row">
+                    <div
+                      className="invite-code-pill-box group-invite-code-compact"
+                      onClick={() => void handleCopyCode()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void handleCopyCode();
+                        }
+                      }}
+                      title="Click to copy code"
+                      aria-label={`Copy permanent invitation code ${group.inviteCode}`}
+                    >
+                      <span className="invite-code-text">{spacedInviteCode}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="group-invite-share-btn"
+                      onClick={() => void handleCopyCode()}
+                    >
+                      {copiedCode ? <Check size={15} /> : <Copy size={15} />}
+                      <span>{copiedCode ? "Copied!" : "Copy Code"}</span>
+                    </button>
+                  </div>
                 </div>
               </section>
 
