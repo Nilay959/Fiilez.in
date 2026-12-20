@@ -96,13 +96,19 @@ router.post('/register', authLimiter, async (req, res) => {
     // Check if user already exists
     const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
+      if (existingUser.isActive === false) {
+        return res.status(403).json({ message: 'This account has been deactivated. Please contact support.' });
+      }
       if (existingUser.isVerified) {
         return res.status(400).json({ message: 'An account with this email already exists. Please sign in.' });
       }
-      // If user registered earlier but didn't verify, update their details and re-send OTP
+      // If user started signup earlier (local or Google) without completing OTP verification,
+      // switch/update the pending unverified record to local credentials and send a fresh OTP.
       const hashedPassword = await bcrypt.hash(password, 12);
       existingUser.name = sanitizedName;
       existingUser.password = hashedPassword;
+      existingUser.authProvider = 'local';
+      existingUser.googleId = undefined;
       if (avatar) existingUser.avatar = String(avatar).trim();
       if (actualRoll) {
         existingUser.rollNumber = actualRoll;
@@ -140,6 +146,15 @@ router.post('/register', authLimiter, async (req, res) => {
       sendEmailFn: sendOtpEmail,
     });
     if (!otpRes.ok) {
+      if (otpRes.status === 429) {
+        return res.status(429).json({
+          requiresVerification: true,
+          email: normalizedEmail,
+          maskedEmail: maskEmail(normalizedEmail),
+          retryAfterSec: otpRes.retryAfterSec,
+          message: otpRes.message,
+        });
+      }
       return res.status(otpRes.status || 503).json({ message: otpRes.message });
     }
 
@@ -306,6 +321,7 @@ router.post('/login', authLimiter, async (req, res) => {
         requiresVerification: true,
         email: user.email,
         maskedEmail: maskEmail(user.email),
+        ...(typeof otpRes.retryAfterSec === 'number' ? { retryAfterSec: otpRes.retryAfterSec } : {}),
         message: otpRes.ok
           ? `Please verify your email address to sign in. A verification code has been sent to ${otpRes.maskedEmail}.`
           : otpRes.message,
@@ -555,6 +571,31 @@ router.put('/profile', requireAuth, async (req, res) => {
 // ==============================================================
 // 9. GOOGLE OAUTH SIGN UP (Passwordless + Mandatory Email OTP)
 // ==============================================================
+async function sendPendingGoogleOtp(pendingUser) {
+  const otpRes = await issueAndSendOtp({
+    email: pendingUser.email,
+    purpose: 'registration',
+    sendEmailFn: sendOtpEmail,
+  });
+  if (!otpRes.ok && otpRes.status !== 429) {
+    return { status: otpRes.status || 503, body: { message: otpRes.message } };
+  }
+
+  return {
+    status: 200,
+    body: {
+      message: otpRes.ok
+        ? `A 6-digit verification code has been sent to ${otpRes.maskedEmail}.`
+        : otpRes.message,
+      email: pendingUser.email,
+      maskedEmail: maskEmail(pendingUser.email),
+      requiresVerification: true,
+      authProvider: 'google',
+      ...(typeof otpRes.retryAfterSec === 'number' ? { retryAfterSec: otpRes.retryAfterSec } : {}),
+    },
+  };
+}
+
 async function startPendingGoogleRegistration({ googleId, email, name, avatar }) {
   const [existingByGoogle, existingByEmail] = await Promise.all([
     User.findOne({ googleId }),
@@ -577,37 +618,32 @@ async function startPendingGoogleRegistration({ googleId, email, name, avatar })
     if (avatar && !existingByGoogle.avatar) existingByGoogle.avatar = avatar;
     await existingByGoogle.save();
 
-    const otpRes = await issueAndSendOtp({
-      email: existingByGoogle.email,
-      purpose: 'registration',
-      sendEmailFn: sendOtpEmail,
-    });
-    if (!otpRes.ok && otpRes.status !== 429) {
-      return { status: otpRes.status || 503, body: { message: otpRes.message } };
-    }
-
-    return {
-      status: 200,
-      body: {
-        message: otpRes.ok
-          ? `A 6-digit verification code has been sent to ${otpRes.maskedEmail}.`
-          : otpRes.message,
-        email: existingByGoogle.email,
-        maskedEmail: maskEmail(existingByGoogle.email),
-        requiresVerification: true,
-        authProvider: 'google',
-      },
-    };
+    return sendPendingGoogleOtp(existingByGoogle);
   }
 
-  // Prevent unsafe automatic linking when a local password-based account already owns this email
+  // Prevent unsafe automatic linking when a verified local password-based account already owns this email.
+  // An unverified pending signup has never proven email ownership and may safely continue via Google + email OTP.
   if (existingByEmail) {
-    return {
-      status: 409,
-      body: {
-        message: 'An account with this email already exists. Please sign in with your email and password first, then link Google in Account Settings.',
-      },
-    };
+    if (existingByEmail.isActive === false) {
+      return { status: 403, body: { message: 'This account has been deactivated. Please contact support.' } };
+    }
+    if (existingByEmail.isVerified) {
+      return {
+        status: 409,
+        body: {
+          message: 'An account with this email already exists. Please sign in with your email and password first, then link Google in Account Settings.',
+        },
+      };
+    }
+
+    existingByEmail.googleId = googleId;
+    existingByEmail.authProvider = 'google';
+    existingByEmail.password = undefined;
+    existingByEmail.name = name || existingByEmail.name;
+    if (avatar && !existingByEmail.avatar) existingByEmail.avatar = avatar;
+    await existingByEmail.save();
+
+    return sendPendingGoogleOtp(existingByEmail);
   }
 
   // Create passwordless pending Google user; account activates only after OTP verification
@@ -692,13 +728,18 @@ router.post('/google/login', authLimiter, async (req, res) => {
     const user = await User.findOne({ googleId });
 
     if (!user) {
-      const localAccountExists = await User.exists({ email });
-      if (localAccountExists) {
-        return res.status(403).json({
-          message: 'An account with this email uses email and password login. Please sign in with your password.',
-        });
+      const existingByEmail = await User.findOne({ email });
+      if (existingByEmail) {
+        if (existingByEmail.isActive === false) {
+          return res.status(403).json({ message: 'This account has been deactivated. Please contact support.' });
+        }
+        if (existingByEmail.isVerified) {
+          return res.status(403).json({
+            message: 'An account with this email uses email and password login. Please sign in with your password.',
+          });
+        }
       }
-      // Brand-new Google user on Sign In -> create passwordless pending account + send OTP
+      // Brand-new or unverified Google user on Sign In -> create/update pending account + send OTP
       const result = await startPendingGoogleRegistration({ googleId, email, name, avatar });
       return res.status(result.status).json(result.body);
     }
@@ -723,6 +764,7 @@ router.post('/google/login', authLimiter, async (req, res) => {
         email: user.email,
         maskedEmail: maskEmail(user.email),
         authProvider: 'google',
+        ...(typeof otpRes.retryAfterSec === 'number' ? { retryAfterSec: otpRes.retryAfterSec } : {}),
         message: otpRes.ok
           ? `Please verify your email address to sign in. A verification code has been sent to ${otpRes.maskedEmail}.`
           : otpRes.message,

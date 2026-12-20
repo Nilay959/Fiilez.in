@@ -364,7 +364,6 @@ async function createApiError(res: Response): Promise<Error & { status?: number 
     localStorage.removeItem('user');
     window.dispatchEvent(new Event('auth:unauthorized'));
   }
-
   const { rawText, data } = await readResponsePayload(res);
 
   let message = '';
@@ -392,6 +391,26 @@ async function getError(res: Response): Promise<string> {
   return err.message;
 }
 
+async function parseAuthResponse<T>(res: Response, fallbackMessage: string): Promise<T> {
+  const { rawText, data } = await readResponsePayload(res);
+
+  if (!res.ok) {
+    if (data?.requiresVerification) {
+      return data as T;
+    }
+    const err: Error & { status?: number; retryAfterSec?: number } = new Error(
+      (data && typeof data === 'object' && (data.message || data.error)) || rawText.trim() || fallbackMessage
+    );
+    err.status = res.status;
+    if (typeof data?.retryAfterSec === 'number') {
+      err.retryAfterSec = data.retryAfterSec;
+    }
+    throw err;
+  }
+
+  return (data ?? {}) as T;
+}
+
 const getHeaders = () => ({ ...authHeaders(), 'Content-Type': 'application/json' });
 
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit, timeoutMs = 15000): Promise<Response> {
@@ -413,23 +432,13 @@ async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit, ti
 
 export const api = {
   // Authentication
-  login: async (credentials: { email: string; password: string }): Promise<{ token: string; user: User; requiresVerification?: boolean; email?: string; devOtp?: string; message?: string }> => {
+  login: async (credentials: { email: string; password: string }): Promise<{ token: string; user: User; requiresVerification?: boolean; email?: string; maskedEmail?: string; retryAfterSec?: number; devOtp?: string; message?: string }> => {
     const res = await fetch(`${API_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(credentials),
     });
-    if (!res.ok) {
-      const errorText = await getError(res);
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.requiresVerification) {
-          return parsed;
-        }
-      } catch {}
-      throw new Error(errorText);
-    }
-    return res.json();
+    return parseAuthResponse(res, 'Sign in failed.');
   },
 
   register: async (userData: {
@@ -442,14 +451,13 @@ export const api = {
     semester?: string;
     division?: string;
     batch?: string;
-  }): Promise<{ message: string; email: string; maskedEmail?: string; requiresVerification: boolean; devOtp?: string; token?: string; user?: User }> => {
+  }): Promise<{ message: string; email: string; maskedEmail?: string; retryAfterSec?: number; requiresVerification: boolean; devOtp?: string; token?: string; user?: User }> => {
     const res = await fetch(`${API_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(userData),
     });
-    if (!res.ok) throw await createApiError(res);
-    return res.json();
+    return parseAuthResponse(res, 'Registration failed.');
   },
 
   getHierarchies: async (): Promise<HierarchyItem[]> => {
@@ -468,14 +476,13 @@ export const api = {
     return res.json();
   },
 
-  googleSignup: async (idToken: string): Promise<{ message: string; email: string; maskedEmail?: string; requiresVerification?: boolean; requiresPasswordSetup?: boolean; token?: string; user?: User; name?: string; avatar?: string; devOtp?: string }> => {
+  googleSignup: async (idToken: string): Promise<{ message: string; email: string; maskedEmail?: string; retryAfterSec?: number; requiresVerification?: boolean; requiresPasswordSetup?: boolean; token?: string; user?: User; name?: string; avatar?: string; devOtp?: string }> => {
     const res = await fetch(`${API_URL}/auth/google/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken }),
     });
-    if (!res.ok) throw await createApiError(res);
-    return res.json();
+    return parseAuthResponse(res, 'Google sign-up failed.');
   },
 
   completeGoogleSignup: async (idToken: string, password: string): Promise<{ message: string; email: string; requiresVerification: boolean; devOtp?: string }> => {
@@ -488,23 +495,13 @@ export const api = {
     return res.json();
   },
 
-  googleLogin: async (idToken: string): Promise<{ token: string; user: User; message: string; requiresVerification?: boolean; requiresPasswordSetup?: boolean; email?: string; maskedEmail?: string; name?: string; avatar?: string }> => {
+  googleLogin: async (idToken: string): Promise<{ token: string; user: User; message: string; requiresVerification?: boolean; requiresPasswordSetup?: boolean; email?: string; maskedEmail?: string; retryAfterSec?: number; name?: string; avatar?: string }> => {
     const res = await fetch(`${API_URL}/auth/google/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken }),
     });
-    const text = await res.text();
-    if (!res.ok) {
-      try {
-        const parsed = JSON.parse(text);
-        if (parsed.requiresVerification) return parsed;
-        throw new Error(parsed.message || text);
-      } catch (e: any) {
-        throw new Error(e?.message || text);
-      }
-    }
-    return JSON.parse(text);
+    return parseAuthResponse(res, 'Google sign-in failed.');
   },
 
   linkGoogleAccount: async (idToken: string): Promise<{ token: string; user: User; message: string }> => {
