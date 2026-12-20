@@ -319,7 +319,7 @@ export function AIStudyPage({ fileId, onBack }: AIStudyPageProps) {
 
   useEffect(() => {
     const fileName = analysisState?.file?.originalName;
-    document.title = fileName ? `AI Study - ${fileName} | FileShare` : "AI Study | FileShare";
+    document.title = fileName ? `AI Study - ${fileName} | Fiilez` : "AI Study | Fiilez";
   }, [analysisState?.file?.originalName]);
 
   useEffect(() => {
@@ -705,10 +705,10 @@ export function AIStudyPage({ fileId, onBack }: AIStudyPageProps) {
           <button
             className="ai-back-btn"
             onClick={() => onBack(fileMeta?.groupId)}
-            title="Return to FileShare"
+            title="Return to Fiilez"
           >
             <ArrowLeft size={15} />
-            <span>Back to FileShare</span>
+            <span>Back to Fiilez</span>
           </button>
 
           <div className="ai-brand-divider" />

@@ -141,7 +141,7 @@ if (process.env.VERCEL) {
   module.exports = app;
 } else {
   const server = app.listen(PORT, HOST, () => {
-    console.log(`Secure FileShare Server running on http://${HOST}:${PORT}`);
+    console.log(`Secure Fiilez Server running on http://${HOST}:${PORT}`);
     // AI worker startup intentionally disabled while Analyze with AI feature is turned off
   });
 

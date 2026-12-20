@@ -35,7 +35,7 @@ function showReloadTransitionOverlay() {
     <div style="width:42px;height:42px;border-radius:50%;border:3px solid #2A2A30;border-top-color:#FF8500;animation:${
       reducedMotion ? 'none' : 'spin 0.8s linear infinite'
     };"></div>
-    <span style="font-size:14px;font-weight:500;color:#E4E4E7;letter-spacing:0.01em;">Refreshing FileShare...</span>
+    <span style="font-size:14px;font-weight:500;color:#E4E4E7;letter-spacing:0.01em;">Refreshing Fiilez...</span>
   `;
 
   document.body.appendChild(overlay);
@@ -102,7 +102,7 @@ class RootErrorBoundary extends React.Component<
             Page needs a refresh
           </h2>
           <p style={{ margin: 0, fontSize: '14px', color: '#A0A0A0', maxWidth: '380px' }}>
-            The app was updated or the tab became inactive. Click below to reload FileShare.
+            The app was updated or the tab became inactive. Click below to reload Fiilez.
           </p>
           <button
             type="button"

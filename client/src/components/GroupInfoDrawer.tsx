@@ -234,8 +234,8 @@ export function GroupInfoDrawer({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `Join ${group.name} on FileShare`,
-          text: `Join "${group.name}" on FileShare (Code: ${group.inviteCode})`,
+          title: `Join ${group.name} on Fiilez`,
+          text: `Join "${group.name}" on Fiilez (Code: ${group.inviteCode})`,
           url: activeInviteUrl,
         });
       } else {

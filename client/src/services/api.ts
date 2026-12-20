@@ -1331,7 +1331,7 @@ export const api = {
     return res.json();
   },
 
-  // FileShare AI Study Assistant
+  // Fiilez AI Study Assistant
   startAIAnalysis: async (fileId: string, retry = false): Promise<AIAnalysisStatusResponse> => {
     const res = await fetch(`${API_URL}/ai/analyze/${fileId}`, {
       method: 'POST',

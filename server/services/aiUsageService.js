@@ -11,7 +11,7 @@ function isKillSwitchActive() {
 
 function assertAIEnabled() {
     if (isKillSwitchActive()) {
-        const err = new Error('FileShare AI is temporarily paused by the administrator. Please try again later.');
+        const err = new Error('Fiilez AI is temporarily paused by the administrator. Please try again later.');
         err.status = 503;
         throw err;
     }

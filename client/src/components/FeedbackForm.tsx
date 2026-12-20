@@ -302,7 +302,7 @@ export function FeedbackForm({
       setSubmittedRef(res.referenceId);
       showToast({
         type: "success",
-        title: "Thank you for helping improve FileShare!",
+        title: "Thank you for helping improve Fiilez!",
         message: `Reference ID: ${res.referenceId}`,
         duration: 5000,
       });
@@ -343,7 +343,7 @@ export function FeedbackForm({
         <div className="fs-feedback-success-icon">
           <CheckCircle2 size={32} />
         </div>
-        <h3>Thank you for helping improve FileShare!</h3>
+        <h3>Thank you for helping improve Fiilez!</h3>
         <p>Your {typeLabel} has been saved and forwarded for review.</p>
         <div className="fs-feedback-ref-pill">
           <span>Reference ID</span>
@@ -379,7 +379,7 @@ export function FeedbackForm({
       ? "e.g. File preview is not working for PDFs."
       : category === "feature"
       ? "e.g. Add keyboard shortcuts or custom tags for study files."
-      : "e.g. Share your thoughts or feedback about FileShare.";
+      : "e.g. Share your thoughts or feedback about Fiilez.";
 
   return (
     <form className="fs-fb-page-form" onSubmit={handleSubmit} noValidate>

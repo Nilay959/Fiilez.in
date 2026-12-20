@@ -222,7 +222,7 @@ router.post('/', feedbackLimiter, optionalAuth, runScreenshotUpload, async (req,
       referenceId: feedback.referenceId,
       status: feedback.status,
       emailDeliveryStatus: feedback.emailDeliveryStatus,
-      message: 'Thank you for helping improve FileShare!',
+      message: 'Thank you for helping improve Fiilez!',
     });
   } catch (error) {
     console.error('[Feedback Submit Error]', error);

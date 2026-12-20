@@ -422,7 +422,7 @@ export function AccountPage({
             }}
           >
             <BrandLogo size={26} />
-            <span className="account-brand-name">FileShare</span>
+            <span className="account-brand-name">Fiilez</span>
           </a>
         </div>
 

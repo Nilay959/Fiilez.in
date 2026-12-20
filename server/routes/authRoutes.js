@@ -836,10 +836,10 @@ router.post('/google/link', requireAuth, authLimiter, async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Ensure the Google account email matches the authenticated FileShare email
+    // Ensure the Google account email matches the authenticated Fiilez email
     if (email !== user.email.toLowerCase().trim()) {
       return res.status(403).json({
-        message: `Google account email (${email}) does not match your FileShare account email (${user.email}).`,
+        message: `Google account email (${email}) does not match your Fiilez account email (${user.email}).`,
       });
     }
 
@@ -847,7 +847,7 @@ router.post('/google/link', requireAuth, authLimiter, async (req, res) => {
     const existingOther = await User.findOne({ googleId, _id: { $ne: user._id } }).lean();
     if (existingOther) {
       return res.status(409).json({
-        message: 'This Google account is already linked to another FileShare user.',
+        message: 'This Google account is already linked to another Fiilez user.',
       });
     }
 

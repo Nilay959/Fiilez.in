@@ -35,7 +35,7 @@ interface PublicPageProps {
 
 const FAQ_ITEMS = [
   {
-    q: "Who can access files uploaded to a FileShare group?",
+    q: "Who can access files uploaded to a Fiilez group?",
     a: "Only authenticated members of that specific group can view, preview, or download its files. Files are stored in a private Cloudflare R2 bucket and accessed through short-lived authenticated presigned URLs.",
   },
   {
@@ -44,7 +44,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "What happens when I submit feedback?",
-    a: "Your submission is saved in MongoDB with a unique reference ID, and an email notification is sent to the FileShare maintainer inbox for review.",
+    a: "Your submission is saved in MongoDB with a unique reference ID, and an email notification is sent to the Fiilez maintainer inbox for review.",
   },
   {
     q: "What file types and sizes are supported for feedback screenshots?",
@@ -52,7 +52,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "How does the AI Study Assistant work?",
-    a: "For supported document formats (PDF, Word, PowerPoint, text, spreadsheets), FileShare extracts text, generates study notes and quizzes using Google Gemini, and caches the analysis per file version.",
+    a: "For supported document formats (PDF, Word, PowerPoint, text, spreadsheets), Fiilez extracts text, generates study notes and quizzes using Google Gemini, and caches the analysis per file version.",
   },
 ];
 
@@ -82,7 +82,7 @@ function PublicHeader({
           onClick={() => onNavigate(isAuthenticated ? "/app" : "/")}
         >
           <BrandLogo size={26} />
-          <span className="fs-public-brand-name">FileShare</span>
+          <span className="fs-public-brand-name">Fiilez</span>
         </button>
 
         <nav className="fs-public-nav" aria-label="Public navigation">
@@ -137,7 +137,7 @@ function PublicFooter({ onNavigate }: { onNavigate: (path: string) => void }) {
     <footer className="fs-public-footer">
       <div className="fs-public-footer-inner">
         <div className="fs-public-footer-brand">
-          <strong>FileShare</strong>
+          <strong>Fiilez</strong>
           <p>Private academic group file sharing, fast document previews, and AI-assisted study notes.</p>
         </div>
 
@@ -163,7 +163,7 @@ function PublicFooter({ onNavigate }: { onNavigate: (path: string) => void }) {
       </div>
 
       <div className="fs-public-footer-bottom">
-        <span>© {new Date().getFullYear()} FileShare</span>
+        <span>© {new Date().getFullYear()} Fiilez</span>
         <span>Private & Collaborative Academic File Sharing</span>
       </div>
     </footer>
@@ -198,7 +198,7 @@ export function PublicPageView({
           <div className="fs-public-container">
             <section className="fs-public-hero">
               <span className="fs-public-eyebrow">FEEDBACK & SUPPORT</span>
-              <h1>Help us make FileShare better</h1>
+              <h1>Help us make Fiilez better</h1>
               <p>
                 Found a bug, have an idea for a new workflow, or want to share general feedback?
                 Submit a report below—no account required. Every report is saved securely with a
@@ -247,7 +247,7 @@ export function PublicPageView({
                 <h2>General Feedback</h2>
                 <p>
                   Share usability notes, performance observations, or general support questions
-                  with the FileShare team.
+                  with the Fiilez team.
                 </p>
                 <button
                   type="button"
@@ -296,7 +296,7 @@ export function PublicPageView({
                 </div>
                 <p className="fs-public-body-text">
                   All support inquiries and bug reports submitted through this form are logged in
-                  our database with a tracking reference ID and delivered directly to the FileShare
+                  our database with a tracking reference ID and delivered directly to the Fiilez
                   maintainer inbox.
                 </p>
                 <p className="fs-public-body-text">
@@ -319,10 +319,10 @@ export function PublicPageView({
         {route === "/about" && (
           <div className="fs-public-container">
             <section className="fs-public-hero">
-              <span className="fs-public-eyebrow">ABOUT FILESHARE</span>
+              <span className="fs-public-eyebrow">ABOUT FIILEZ</span>
               <h1>Private, fast file sharing for academic groups</h1>
               <p>
-                FileShare is built for students and study groups who need a clean, focused
+                Fiilez is built for students and study groups who need a clean, focused
                 workspace to organize lecture notes, assignments, presentations, and study guides
                 without clutter.
               </p>
@@ -361,7 +361,7 @@ export function PublicPageView({
           <div className="fs-public-container">
             <section className="fs-public-hero">
               <span className="fs-public-eyebrow">CONTACT</span>
-              <h1>Get in touch with FileShare</h1>
+              <h1>Get in touch with Fiilez</h1>
               <p>
                 Use our Feedback &amp; Support portal to report technical issues, suggest product
                 improvements, or ask questions about your workspace.
@@ -394,7 +394,7 @@ export function PublicPageView({
             <section className="fs-public-hero">
               <span className="fs-public-eyebrow">FAQ</span>
               <h1>Frequently Asked Questions</h1>
-              <p>Answers to common questions about FileShare groups, storage, AI study tools, and feedback.</p>
+              <p>Answers to common questions about Fiilez groups, storage, AI study tools, and feedback.</p>
             </section>
 
             <section className="fs-public-panel">
@@ -414,7 +414,7 @@ export function PublicPageView({
           <div className="fs-public-container">
             <section className="fs-public-hero">
               <span className="fs-public-eyebrow">DOCUMENTATION</span>
-              <h1>Getting Started with FileShare</h1>
+              <h1>Getting Started with Fiilez</h1>
               <p>A quick guide to organizing groups, uploading documents, and using AI Study Notes.</p>
             </section>
 
@@ -451,14 +451,14 @@ export function PublicPageView({
           <div className="fs-public-container">
             <section className="fs-public-hero">
               <span className="fs-public-eyebrow">PRIVACY POLICY</span>
-              <h1>How FileShare handles your data</h1>
-              <p>Accurate summary of the data FileShare stores and processes to operate the service.</p>
+              <h1>How Fiilez handles your data</h1>
+              <p>Accurate summary of the data Fiilez stores and processes to operate the service.</p>
             </section>
 
             <section className="fs-public-panel fs-public-prose">
               <h2>1. Account &amp; Group Data</h2>
               <p>
-                When you register, FileShare stores your name, email address, hashed password (or
+                When you register, Fiilez stores your name, email address, hashed password (or
                 Google Sign-In identifier), and group memberships in MongoDB Atlas. Passwords are
                 never stored in plaintext.
               </p>
@@ -492,7 +492,7 @@ export function PublicPageView({
             <section className="fs-public-hero">
               <span className="fs-public-eyebrow">TERMS OF SERVICE</span>
               <h1>Terms of Use</h1>
-              <p>Guidelines for using FileShare workspaces and public support tools.</p>
+              <p>Guidelines for using Fiilez workspaces and public support tools.</p>
             </section>
 
             <section className="fs-public-panel fs-public-prose">
@@ -511,7 +511,7 @@ export function PublicPageView({
 
               <h2>3. Service Availability</h2>
               <p>
-                FileShare is provided on an as-is basis. Features, AI daily token limits, and file
+                Fiilez is provided on an as-is basis. Features, AI daily token limits, and file
                 size limits may be adjusted to maintain reliability for all users.
               </p>
             </section>

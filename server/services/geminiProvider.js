@@ -23,7 +23,7 @@ function isKillSwitchActive() {
 
 function assertKillSwitchInactive() {
   if (isKillSwitchActive()) {
-    const err = new Error('FileShare AI is temporarily paused by the administrator. Please try again later.');
+    const err = new Error('Fiilez AI is temporarily paused by the administrator. Please try again later.');
     err.statusCode = 503;
     err.retryable = false;
     throw err;
@@ -363,7 +363,7 @@ function normalizeAnalysisSchema(raw = {}) {
 async function generateStructuredAnalysis({ fileName, extractedText, totalPages, model = DEFAULT_MODEL }) {
   const ai = getClient();
 
-  const prompt = `You are FileShare AI, an expert academic study assistant.
+  const prompt = `You are Fiilez AI, an expert academic study assistant.
 Analyze the following document ("${fileName}", ${totalPages || 1} pages/sections) and return ONLY valid JSON (no markdown fences) with this exact schema:
 {
   "overview": {

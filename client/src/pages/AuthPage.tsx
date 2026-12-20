@@ -582,7 +582,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
       showToast({
         type: "success",
         title: "Account verified",
-        message: "Welcome to FileShare!",
+        message: "Welcome to Fiilez!",
       });
       setTimeout(() => {
         onAuthSuccess(res.user);
@@ -1024,7 +1024,7 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
             {/* Top brand header */}
             <div className="auth-left-brand">
               <BrandLogo size={28} />
-              <span className="auth-brand-pill">COLLEGE FILES</span>
+              <span className="auth-brand-pill">FIILEZ</span>
               <span className="auth-brand-line" />
             </div>
 
@@ -1061,10 +1061,10 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
           </button>
 
           <div className={`auth-right-content ${view === "register" ? "auth-register-content" : ""}`}>
-            {/* Mobile College Files Brand Header */}
+            {/* Mobile Fiilez Brand Header */}
             <div className="auth-mobile-brand">
               <BrandLogo size={26} />
-              <span className="auth-brand-pill">COLLEGE FILES</span>
+              <span className="auth-brand-pill">FIILEZ</span>
               <span className="auth-brand-line" />
             </div>
 

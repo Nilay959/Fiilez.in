@@ -303,7 +303,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
           <div className="invite-card-top">
             <div className="invite-brand-btn" style={{ cursor: "default" }}>
               <BrandLogo size={28} />
-              <span className="invite-brand-name">FileShare Admin</span>
+              <span className="invite-brand-name">Fiilez Admin</span>
             </div>
           </div>
           <form onSubmit={handleAdminReauthSubmit} className="invite-card-body">
@@ -373,7 +373,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
           <button
             className="btn-admin-back"
             onClick={() => onNavigate("/app")}
-            title="Return to FileShare Workspace"
+            title="Return to Fiilez Workspace"
           >
             <ArrowLeft size={16} />
             <span>Workspace</span>
@@ -383,7 +383,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
             <BrandLogo size={32} />
             <div className="admin-title-box">
               <div className="admin-title-row">
-                <h1>FileShare</h1>
+                <h1>Fiilez</h1>
                 <span className="admin-pill-tag">ADMIN CONSOLE</span>
               </div>
               <span className="admin-subtext">System Administration & Analytics</span>

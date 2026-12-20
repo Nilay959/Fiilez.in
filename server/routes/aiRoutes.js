@@ -517,7 +517,7 @@ router.post('/conversations/:conversationId/messages', async (req, res) => {
 - Base your answer primarily on the uploaded document excerpts and cite [Page X] where applicable.
 - You may supplement with general academic knowledge to clarify concepts or give extra examples, clearly distinguishing what comes from the document vs. general background knowledge.`;
 
-        const systemInstruction = `You are FileShare AI, a clear, accurate academic study assistant helping a student study "${file.originalName}".
+        const systemInstruction = `You are Fiilez AI, a clear, accurate academic study assistant helping a student study "${file.originalName}".
 ${modeInstruction}
 ${overviewSummary ? `\nDOCUMENT SUMMARY:\n${overviewSummary}` : ''}
 ${conversation.rollingSummary ? `\nEARLIER CONVERSATION SUMMARY:\n${conversation.rollingSummary}` : ''}

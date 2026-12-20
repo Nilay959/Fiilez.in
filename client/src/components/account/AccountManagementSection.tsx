@@ -28,7 +28,7 @@ export function AccountManagementSection({
         <div className="account-card-main-col">
           <div className="account-card-head-copy">
             <h2>Account Information</h2>
-            <p>Summary of your FileShare registration and status.</p>
+            <p>Summary of your Fiilez registration and status.</p>
           </div>
 
           <div className="account-info-grid">
@@ -70,7 +70,7 @@ export function AccountManagementSection({
           <div className="account-card-head-copy" style={{ marginBottom: 16 }}>
             <h2>Delete Account</h2>
             <p>
-              Permanently remove your FileShare account. Shared files in collaborative groups are
+              Permanently remove your Fiilez account. Shared files in collaborative groups are
               preserved, and ownership of multi-member groups you created is transferred to another
               member.
             </p>

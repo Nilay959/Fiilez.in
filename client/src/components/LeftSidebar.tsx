@@ -134,7 +134,7 @@ export function LeftSidebar({
       <div className="sidebar-header">
         <div className="sidebar-brand-box">
           <BrandLogo size={34} />
-          <span className="app-brand-title">FileShare</span>
+          <span className="app-brand-title">Fiilez</span>
         </div>
 
         <div className="sidebar-header-actions">

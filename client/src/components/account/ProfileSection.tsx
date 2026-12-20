@@ -102,7 +102,7 @@ export function ProfileSection({
           </div>
 
           <div className="account-profile-overview-meta">
-            <h2>{accountUser?.name || "FileShare User"}</h2>
+            <h2>{accountUser?.name || "Fiilez User"}</h2>
             <p className="account-profile-overview-email">{accountUser?.email || "—"}</p>
             <div className="account-profile-overview-badges">
               {accountUser?.isVerified ? (

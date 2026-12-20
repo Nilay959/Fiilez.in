@@ -93,7 +93,7 @@ export function FeedbackPage({
             }}
           >
             <BrandLogo size={26} />
-            <span className="fs-fb-brand-name">FileShare</span>
+            <span className="fs-fb-brand-name">Fiilez</span>
           </a>
 
           <button type="button" className="fs-fb-back-btn" onClick={handleBack}>
@@ -193,7 +193,7 @@ export function FeedbackPage({
             </div>
             <div className="fs-fb-hero-copy">
               <h1>Report a Bug / Suggestions</h1>
-              <p>Help us improve FileShare! Share your feedback with us.</p>
+              <p>Help us improve Fiilez! Share your feedback with us.</p>
             </div>
           </div>
 

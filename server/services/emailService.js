@@ -1,4 +1,4 @@
-﻿const nodemailer = require('nodemailer');
+const nodemailer = require('nodemailer');
 
 // Setup transporter
 // If SMTP_USER and SMTP_PASS are provided in .env, it uses them (e.g. Gmail).
@@ -66,7 +66,7 @@ const sendFeedbackNotificationEmail = async (feedback, screenshotBuffer = null) 
 
     const { transporter } = await createTransporter();
     const categoryLabel = CATEGORY_LABELS[feedback.category] || 'Feedback';
-    const subject = `[FileShare ${categoryLabel}] ${feedback.title}`;
+    const subject = `[Fiilez ${categoryLabel}] ${feedback.title}`;
 
     const rows = [
       ['Submission ID', feedback.referenceId],
@@ -129,7 +129,7 @@ const sendFeedbackNotificationEmail = async (feedback, screenshotBuffer = null) 
     `;
 
     const mailOptions = {
-      from: `"FileShare Feedback" <${fromAddress}>`,
+      from: `"Fiilez Feedback" <${fromAddress}>`,
       to: toAddress,
       subject,
       text: rows.map(([k, v]) => `${k}: ${v}`).join('\n'),
@@ -172,20 +172,20 @@ const sendOtpEmail = async (toEmail, otp, { purpose = 'registration' } = {}) => 
         ? 'Password Reset Verification'
         : purpose === 'email_change'
         ? 'Confirm Your New Email Address'
-        : 'Verify Your FileShare Account';
+        : 'Verify Your Fiilez Account';
 
     const subject =
       purpose === 'password_reset'
-        ? 'FileShare Password Reset Code'
+        ? 'Fiilez Password Reset Code'
         : purpose === 'email_change'
-        ? 'FileShare Email Change Verification Code'
-        : 'Your FileShare Verification Code';
+        ? 'Fiilez Email Change Verification Code'
+        : 'Your Fiilez Verification Code';
 
     const html = `
       <div style="background:#090909;color:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
         <div style="max-width:520px;margin:0 auto;background:#151515;border:1px solid #303030;border-radius:12px;overflow:hidden;">
           <div style="padding:20px 24px;border-bottom:1px solid #262626;background:#1A1A1A;">
-            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#FF8500;color:#090909;font-size:11px;font-weight:700;letter-spacing:0.04em;">FILESHARE</span>
+            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#FF8500;color:#090909;font-size:11px;font-weight:700;letter-spacing:0.04em;">FIILEZ</span>
             <h2 style="margin:10px 0 0;font-size:18px;font-weight:600;color:#FFFFFF;">${escapeHtml(actionTitle)}</h2>
           </div>
           <div style="padding:24px;">
@@ -196,7 +196,7 @@ const sendOtpEmail = async (toEmail, otp, { purpose = 'registration' } = {}) => 
               <span style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#FF8500;">${escapeHtml(otp)}</span>
             </div>
             <p style="margin:0 0 10px;font-size:12.5px;line-height:1.5;color:#A0A0A0;">
-              For your security, never share this code with anyone. FileShare support will never ask for your verification code.
+              For your security, never share this code with anyone. Fiilez support will never ask for your verification code.
             </p>
             <p style="margin:0;font-size:12.5px;line-height:1.5;color:#737373;">
               If you did not request this code, you can safely ignore this email.
@@ -207,10 +207,10 @@ const sendOtpEmail = async (toEmail, otp, { purpose = 'registration' } = {}) => 
     `.trim();
 
     await transporter.sendMail({
-      from: `"FileShare" <${fromAddress}>`,
+      from: `"Fiilez" <${fromAddress}>`,
       to: toEmail,
       subject,
-      text: `Your FileShare verification code is: ${otp}. It expires in 10 minutes. Never share this code with anyone. If you did not request this, you can safely ignore this email.`,
+      text: `Your Fiilez verification code is: ${otp}. It expires in 10 minutes. Never share this code with anyone. If you did not request this, you can safely ignore this email.`,
       html,
     });
 

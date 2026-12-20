@@ -252,7 +252,7 @@ export function InvitePreviewPage({
           <p className="invite-desc">
             {group?.description?.trim()
               ? group.description
-              : "Academic collaboration workspace on FileShare."}
+              : "Academic collaboration workspace on Fiilez."}
           </p>
         </div>
 
@@ -360,10 +360,10 @@ export function InvitePreviewPage({
             type="button"
             className="invite-brand-btn"
             onClick={() => onNavigate(isAuthenticated ? "/app" : "/")}
-            aria-label="FileShare Home"
+            aria-label="Fiilez Home"
           >
             <BrandLogo size={28} />
-            <span className="invite-brand-name">FileShare</span>
+            <span className="invite-brand-name">Fiilez</span>
           </button>
         </div>
         {renderStatusCard()}

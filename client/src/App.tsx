@@ -86,8 +86,8 @@ function StandaloneFilePreview({
 
   useEffect(() => {
     document.title = data?.file?.originalName
-      ? `Preview - ${data.file.originalName} | FileShare`
-      : "Preview | FileShare";
+      ? `Preview - ${data.file.originalName} | Fiilez`
+      : "Preview | Fiilez";
   }, [data?.file?.originalName]);
 
   if (isLoading) {
@@ -783,32 +783,32 @@ export function AppContent() {
 
   const PUBLIC_PAGE_META: Record<PublicPageRoute, { title: string; description: string }> = {
     "/feedback": {
-      title: "Feedback & Support | FileShare",
-      description: "Report a bug, share suggestions, or contact FileShare support without needing an account.",
+      title: "Feedback & Support | Fiilez",
+      description: "Report a bug, share suggestions, or contact Fiilez support without needing an account.",
     },
     "/about": {
-      title: "About FileShare | Private Academic File Sharing",
-      description: "Learn how FileShare helps study groups organize files, preview documents, and study with AI.",
+      title: "About Fiilez | Private Academic File Sharing",
+      description: "Learn how Fiilez helps study groups organize files, preview documents, and study with AI.",
     },
     "/contact": {
-      title: "Contact & Support | FileShare",
-      description: "Get in touch with FileShare support or submit a technical bug report.",
+      title: "Contact & Support | Fiilez",
+      description: "Get in touch with Fiilez support or submit a technical bug report.",
     },
     "/privacy-policy": {
-      title: "Privacy Policy | FileShare",
-      description: "How FileShare stores and processes account, group, file, AI study, and feedback data.",
+      title: "Privacy Policy | Fiilez",
+      description: "How Fiilez stores and processes account, group, file, AI study, and feedback data.",
     },
     "/terms": {
-      title: "Terms of Service | FileShare",
-      description: "Terms of use for FileShare academic workspaces and public support services.",
+      title: "Terms of Service | Fiilez",
+      description: "Terms of use for Fiilez academic workspaces and public support services.",
     },
     "/faq": {
-      title: "Frequently Asked Questions | FileShare",
-      description: "Answers to common questions about FileShare groups, private storage, AI study notes, and feedback.",
+      title: "Frequently Asked Questions | Fiilez",
+      description: "Answers to common questions about Fiilez groups, private storage, AI study notes, and feedback.",
     },
     "/docs": {
-      title: "Documentation & Guide | FileShare",
-      description: "Step-by-step guide to creating groups, uploading files, and using AI Study Notes in FileShare.",
+      title: "Documentation & Guide | Fiilez",
+      description: "Step-by-step guide to creating groups, uploading files, and using AI Study Notes in Fiilez.",
     },
   };
 
@@ -864,21 +864,21 @@ export function AppContent() {
       return; // Managed by AIStudyPage / StandaloneFilePreview
     }
     if (previewFile?.originalName) {
-      document.title = `Preview - ${previewFile.originalName} | FileShare`;
+      document.title = `Preview - ${previewFile.originalName} | Fiilez`;
     } else if (normalizedPath === "/report-bug") {
-      document.title = "Report a Bug / Suggestions | FileShare";
+      document.title = "Report a Bug / Suggestions | Fiilez";
     } else if (normalizedPath === "/account") {
-      document.title = "Account Settings | FileShare";
+      document.title = "Account Settings | Fiilez";
     } else if (normalizedPath.startsWith("/admin")) {
-      document.title = "Admin Portal | FileShare";
+      document.title = "Admin Portal | Fiilez";
     } else if (normalizedPath.startsWith("/app")) {
-      document.title = currentGroup?.name ? `${currentGroup.name} | FileShare` : "Workspace | FileShare";
+      document.title = currentGroup?.name ? `${currentGroup.name} | Fiilez` : "Workspace | Fiilez";
     } else if (normalizedPath === "/login") {
-      document.title = "Sign In | FileShare";
+      document.title = "Sign In | Fiilez";
     } else if (normalizedPath === "/register") {
-      document.title = "Register | FileShare";
+      document.title = "Register | Fiilez";
     } else {
-      document.title = "FileShare — Private Academic File Sharing";
+      document.title = "Fiilez — Private Academic File Sharing";
       upsertMeta("description", "Private collaborative file sharing, fast document previews, and AI study notes for academic groups.");
     }
   }, [normalizedPath, isPublicInfoRoute, currentGroup?.name, previewFile?.originalName]);
@@ -1039,7 +1039,7 @@ export function AppContent() {
               <span className="not-found-code-badge">ERROR 403</span>
               <h1 className="not-found-title">Access Denied</h1>
               <p className="not-found-desc">
-                You do not have administrative privileges to access the FileShare System Administrator Portal.
+                You do not have administrative privileges to access the Fiilez System Administrator Portal.
               </p>
               <div className="not-found-actions">
                 <button className="primary-btn" onClick={() => navigate("/app")}>
@@ -1104,7 +1104,7 @@ export function AppContent() {
       );
     }
 
-    // Render Authenticated FileShare Application (WhatsApp Web 3-Panel Workspace)
+    // Render Authenticated Fiilez Application (WhatsApp Web 3-Panel Workspace)
     return (
       <>
         <PageLoadingBar active={isPageLoading || isFetchingFiles || isReloadingAfterPreview} />

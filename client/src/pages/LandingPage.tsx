@@ -35,12 +35,12 @@ const PILLAR_COLORS: Array<[string, string]> = [
 ];
 
 const TAB_TITLES = [
-  'FileShare · Groups',
-  'FileShare · Invite code',
-  'FileShare · Members',
-  'FileShare · Files',
-  'FileShare · Upload',
-  'FileShare · AI Study Assistant',
+  'Fiilez · Groups',
+  'Fiilez · Invite code',
+  'Fiilez · Members',
+  'Fiilez · Files',
+  'Fiilez · Upload',
+  'Fiilez · AI Study Assistant',
 ];
 
 const FEATURE_TABS = [
@@ -1028,7 +1028,7 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
         <div className="c">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
             <BrandLogo size={28} />
-            <b style={{ font: "600 19px 'Space Grotesk', sans-serif" }}>FileShare</b>
+            <b style={{ font: "600 19px 'Space Grotesk', sans-serif" }}>Fiilez</b>
           </span>
           <nav className="pill" aria-label="Primary navigation">
             {pillNavItems.map((item) => {
@@ -1173,7 +1173,7 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
                 Give every resource a place to belong.
               </h3>
               <p className="p" style={{ marginTop: 12 }}>
-                FileShare creates dedicated group workspaces where shared files stay organised and
+                Fiilez creates dedicated group workspaces where shared files stay organised and
                 accessible to the appropriate group members.
               </p>
             </div>
@@ -1235,7 +1235,7 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
             <div className="eb">Built for the way students share</div>
             <h2 className="h2">More than file sharing. A better way to work together.</h2>
             <p className="p">
-              Every part of FileShare is built around groups: who is in them, what they share and
+              Every part of Fiilez is built around groups: who is in them, what they share and
               how easily it can be found again.
             </p>
           </div>
@@ -1630,7 +1630,7 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
                   Create Your Account
                 </h3>
                 <p className="p" style={{ margin: 0, fontSize: 15 }}>
-                  Register with your email, verify your account and enter your FileShare workspace.
+                  Register with your email, verify your account and enter your Fiilez workspace.
                 </p>
               </div>
               <div className="mid">
@@ -1719,7 +1719,7 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
             <div className="eb">Access that makes sense</div>
             <h2 className="h2">Your resources stay within your groups.</h2>
             <p className="p">
-              FileShare combines authenticated accounts with group membership permissions, so access
+              Fiilez combines authenticated accounts with group membership permissions, so access
               to shared resources follows the groups you’re part of.
             </p>
             <p className="sub" style={{ margin: '18px 0 0', fontSize: 14 }}>
@@ -2086,10 +2086,10 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
           <div style={{ maxWidth: 320 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
               <BrandLogo size={28} />
-              <b style={{ font: "600 20px 'Space Grotesk', sans-serif" }}>FileShare</b>
+              <b style={{ font: "600 20px 'Space Grotesk', sans-serif" }}>Fiilez</b>
             </div>
             <p className="sub" style={{ fontSize: 14, lineHeight: 1.6, color: '#AAAAAA', marginTop: 12 }}>
-              FileShare — a shared space for college resources, study groups and collaborative
+              Fiilez — a shared space for college resources, study groups and collaborative
               learning.
             </p>
           </div>
@@ -2158,7 +2158,7 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
             </div>
           </div>
           <div className="sub" style={{ width: '100%' }}>
-            © 2026 FileShare. All rights reserved.
+            © 2026 Fiilez. All rights reserved.
           </div>
         </div>
       </footer>

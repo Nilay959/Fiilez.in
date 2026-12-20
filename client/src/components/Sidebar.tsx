@@ -39,7 +39,7 @@ export function Sidebar({ currentPath, onNavigate, onLogout, isOpen = false, onC
         {/* Brand Header */}
         <div className="sidebar-brand" onClick={() => handleNavClick("/dashboard")}>
           <BrandLogo size={32} />
-          <span className="brand-name">FileShare</span>
+          <span className="brand-name">Fiilez</span>
         </div>
 
         {/* Navigation Links */}
@@ -80,7 +80,7 @@ export function Sidebar({ currentPath, onNavigate, onLogout, isOpen = false, onC
           <button
             className="sidebar-nav-item logout"
             onClick={onLogout}
-            title="Log out of FileShare"
+            title="Log out of Fiilez"
           >
             <Icon name="logout" size={18} />
             <span>Logout</span>
