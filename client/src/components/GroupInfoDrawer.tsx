@@ -7,15 +7,12 @@ import {
   Link2,
   Copy,
   Check,
-  Share2,
   Layers,
   Activity,
   Settings,
   ChevronRight,
   Trash2,
   LogOut,
-  RefreshCw,
-  Ban,
 } from "lucide-react";
 import { Avatar } from "./Icons";
 import { Group, FileItem, GroupMemberItem, ActivityItem, User, GroupInvitationManageInfo, api } from "../services/api";
@@ -56,11 +53,10 @@ export function GroupInfoDrawer({
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [loadingActivity, setLoadingActivity] = useState(false);
   const [activityError, setActivityError] = useState("");
-  const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [invitationInfo, setInvitationInfo] = useState<GroupInvitationManageInfo | null>(null);
   const [loadingInvite, setLoadingInvite] = useState(false);
-  const [managingInvite, setManagingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState("");
 
   // Group Settings state
   const [editName, setEditName] = useState("");
@@ -117,13 +113,17 @@ export function GroupInfoDrawer({
 
     let isMounted = true;
     setLoadingInvite(true);
+    setInviteError("");
     api
       .getGroupInvitation(groupId)
       .then((data) => {
         if (isMounted) setInvitationInfo(data);
       })
-      .catch(() => {
-        if (isMounted) setInvitationInfo(null);
+      .catch((err: any) => {
+        if (isMounted) {
+          setInvitationInfo(null);
+          setInviteError(err?.message || "Failed to load group invitation link.");
+        }
       })
       .finally(() => {
         if (isMounted) setLoadingInvite(false);
@@ -163,125 +163,37 @@ export function GroupInfoDrawer({
   if (!group || !isOpen) return null;
 
   const memberCount = members.length || group.memberCount || 1;
-  const spacedInviteCode = group.inviteCode.split("").join(" ");
+  const activeInviteUrl =
+    invitationInfo?.status === "active" && invitationInfo.inviteUrl
+      ? invitationInfo.inviteUrl
+      : "";
 
-  // Copy code handler
-  const handleCopyCode = async () => {
+  // Copy invitation link handler
+  const handleCopyLink = async () => {
+    if (!activeInviteUrl) {
+      showToast({
+        type: "error",
+        title: "Link unavailable",
+        message: inviteError || "No active invitation link is available for this group.",
+      });
+      return;
+    }
+
     try {
-      await navigator.clipboard.writeText(group.inviteCode);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
+      await navigator.clipboard.writeText(activeInviteUrl);
+      setCopiedLink(true);
+      showToast({
+        type: "success",
+        title: "Link copied!",
+        message: "Group invitation link copied to clipboard.",
+      });
+      setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       showToast({
         type: "error",
         title: "Copy failed",
-        message: "Unable to copy invitation code to clipboard.",
+        message: "Unable to copy invitation link to clipboard.",
       });
-    }
-  };
-
-  // Share link handler (uses secure backend invitation token URL)
-  const handleShareLink = async () => {
-    if (!groupId) return;
-    let inviteLink = invitationInfo?.status === "active" ? invitationInfo.inviteUrl : null;
-
-    if (!inviteLink) {
-      if (isAdmin) {
-        setManagingInvite(true);
-        try {
-          const created = await api.createGroupInvitation(groupId);
-          setInvitationInfo(created);
-          inviteLink = created.inviteUrl;
-        } catch (err: any) {
-          showToast({
-            type: "error",
-            title: "Could not create invite link",
-            message: err?.message || "Please try again.",
-          });
-          return;
-        } finally {
-          setManagingInvite(false);
-        }
-      } else {
-        showToast({
-          type: "info",
-          title: "Invite link unavailable",
-          message: "The group admin has disabled or revoked the invitation link.",
-        });
-        return;
-      }
-    }
-
-    if (!inviteLink) return;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `Join ${group.name} on FileShare`,
-          text: `Join "${group.name}" on FileShare:`,
-          url: inviteLink,
-        });
-      } else {
-        await navigator.clipboard.writeText(inviteLink);
-        setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2000);
-      }
-    } catch {
-      try {
-        await navigator.clipboard.writeText(inviteLink);
-        setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2000);
-      } catch {
-        // user cancelled share sheet cleanly
-      }
-    }
-  };
-
-  const handleRegenerateInviteLink = async () => {
-    if (!groupId || !isAdmin || managingInvite) return;
-    setManagingInvite(true);
-    try {
-      const updated = await api.regenerateGroupInvitation(groupId);
-      setInvitationInfo(updated);
-      if (updated.inviteUrl) {
-        await navigator.clipboard.writeText(updated.inviteUrl).catch(() => {});
-        setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2000);
-      }
-      showToast({
-        type: "success",
-        title: "Invite link updated",
-        message: "A new invitation link was generated and previous links were revoked.",
-      });
-    } catch (err: any) {
-      showToast({
-        type: "error",
-        title: "Regenerate failed",
-        message: err?.message || "Unable to regenerate invitation link.",
-      });
-    } finally {
-      setManagingInvite(false);
-    }
-  };
-
-  const handleRevokeInviteLink = async () => {
-    if (!groupId || !isAdmin || managingInvite) return;
-    setManagingInvite(true);
-    try {
-      const updated = await api.revokeGroupInvitation(groupId);
-      setInvitationInfo(updated);
-      showToast({
-        type: "info",
-        title: "Invite link revoked",
-        message: "Anyone with the old link can no longer join.",
-      });
-    } catch (err: any) {
-      showToast({
-        type: "error",
-        title: "Revoke failed",
-        message: err?.message || "Unable to revoke invitation link.",
-      });
-    } finally {
-      setManagingInvite(false);
     }
   };
 
@@ -443,89 +355,47 @@ export function GroupInfoDrawer({
             </div>
 
             <div className="drawer-overview-sections">
-              {/* B. Permanent Invitation Code */}
-              <section className="group-invite-section" aria-label="Permanent Invitation Code">
-                <div className="invite-section-header">
-                  <Link2 size={14} className="invite-header-icon" aria-hidden="true" />
-                  <span>
-                    <strong>Invitation Code</strong>{" "}
-                    <span className="invite-perm-muted">(Permanent)</span>
-                  </span>
-                </div>
-
-                <div
-                  className="invite-code-pill-box"
-                  onClick={handleCopyCode}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      handleCopyCode();
-                    }
-                  }}
-                  title="Click to copy code"
-                  aria-label={`Copy permanent invitation code ${group.inviteCode}`}
-                >
-                  <span className="invite-code-text">{spacedInviteCode}</span>
-                  <span className="invite-code-inline-copy" aria-hidden="true">
-                    {copiedCode ? <Check size={15} /> : <Copy size={15} />}
-                  </span>
-                </div>
-
-                <div className="invite-actions-row">
-                  <button
-                    type="button"
-                    className={`btn-drawer-invite ${copiedCode ? "success" : ""}`}
-                    onClick={handleCopyCode}
-                  >
-                    {copiedCode ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copiedCode ? "Copied!" : "Copy Code"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className="btn-drawer-invite primary"
-                    onClick={handleShareLink}
-                    disabled={loadingInvite || managingInvite || (!isAdmin && invitationInfo?.status !== "active")}
-                  >
-                    {copiedLink ? <Check size={14} /> : <Share2 size={14} />}
-                    <span>
-                      {copiedLink
-                        ? "Link Copied!"
-                        : invitationInfo?.status === "active"
-                          ? "Share Link"
-                          : isAdmin
-                            ? "Create Link"
-                            : "Link Disabled"}
-                    </span>
-                  </button>
-                </div>
-
-                {isAdmin && (
-                  <div className="drawer-invite-admin-actions">
-                    <button
-                      type="button"
-                      className="drawer-invite-mini-btn"
-                      onClick={() => void handleRegenerateInviteLink()}
-                      disabled={managingInvite || loadingInvite}
-                    >
-                      <RefreshCw size={12} />
-                      <span>{invitationInfo?.status === "active" ? "Regenerate Link" : "New Invite Link"}</span>
-                    </button>
-                    {invitationInfo?.status === "active" && (
-                      <button
-                        type="button"
-                        className="drawer-invite-mini-btn danger"
-                        onClick={() => void handleRevokeInviteLink()}
-                        disabled={managingInvite || loadingInvite}
-                      >
-                        <Ban size={12} />
-                        <span>Revoke</span>
-                      </button>
-                    )}
+              {/* B. Group Invitation */}
+              <section className="group-invite-section group-invite-minimal" aria-label="Group Invitation">
+                <div className="group-invite-minimal-head">
+                  <div className="group-invite-minimal-title-row">
+                    <Link2 size={15} className="invite-header-icon" aria-hidden="true" />
+                    <h4 className="group-invite-minimal-title">Group Invitation</h4>
                   </div>
-                )}
+                  <p className="group-invite-minimal-subtitle">
+                    Share this link to invite others to the group.
+                  </p>
+                </div>
+
+                {inviteError ? (
+                  <p className="group-invite-minimal-error" role="alert">
+                    {inviteError}
+                  </p>
+                ) : null}
+
+                <div className="group-invite-minimal-row">
+                  <input
+                    type="text"
+                    readOnly
+                    className="group-invite-url-field"
+                    aria-label="Group invitation link"
+                    value={
+                      loadingInvite
+                        ? "Loading invitation link..."
+                        : activeInviteUrl || "Invitation link unavailable"
+                    }
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <button
+                    type="button"
+                    className="group-invite-copy-btn"
+                    onClick={() => void handleCopyLink()}
+                    disabled={loadingInvite || !activeInviteUrl}
+                  >
+                    {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+                    <span>{copiedLink ? "Copied!" : "Copy Link"}</span>
+                  </button>
+                </div>
               </section>
 
               {/* C. Group Resources */}
