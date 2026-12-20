@@ -38,6 +38,7 @@ import {
   invalidateGroupFilesCache,
   invalidateThumbForFile,
   readUserCache,
+  removeUserCacheScope,
   writeUserCache,
 } from "./utils/clientCache";
 import {
@@ -375,7 +376,7 @@ export function AppContent() {
     [userId]
   );
 
-  const { data: groups = [] } = useQuery({
+  const { data: groups = [], isFetched: isGroupsFetched } = useQuery({
     queryKey: ["groups", userId],
     queryFn: async () => {
       const data = await api.getGroups();
@@ -385,6 +386,7 @@ export function AppContent() {
     },
     enabled: Boolean(isAuthenticated && userId),
     staleTime: CACHE_TTL.GROUP_COUNT_MS,
+    refetchOnMount: "always",
     gcTime: 30 * 60 * 1000,
     initialData: cachedGroups?.data,
     initialDataUpdatedAt: cachedGroups?.updatedAt,
@@ -406,6 +408,7 @@ export function AppContent() {
 
   const {
     data: filesData,
+    error: groupFilesError,
     isLoading: isLoadingFiles,
     isFetching: isFetchingFiles,
     isFetchingNextPage: isFetchingMoreFiles,
@@ -458,6 +461,51 @@ export function AppContent() {
       : undefined,
     initialDataUpdatedAt: cachedGroupFiles?.updatedAt,
   });
+
+  const removedGroupNoticeRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isAuthenticated || !userId || !selectedGroupId) {
+      removedGroupNoticeRef.current = null;
+      return;
+    }
+
+    const errStatus = (groupFilesError as any)?.status;
+    const errMsg = String((groupFilesError as any)?.message || "").toLowerCase();
+    const isForbidden = errStatus === 403 || errMsg.includes("not a member");
+    const missingFromFetchedGroups =
+      isGroupsFetched && !groups.some((g) => (g.id || g._id) === selectedGroupId);
+
+    if (!isForbidden && !missingFromFetchedGroups) return;
+
+    removeUserCacheScope(userId, `group-files:${selectedGroupId}`);
+    queryClient.removeQueries({ queryKey: ["group-files", userId, selectedGroupId] });
+    invalidateGroupCaches(queryClient, userId);
+
+    if (removedGroupNoticeRef.current !== selectedGroupId) {
+      removedGroupNoticeRef.current = selectedGroupId;
+      showToast({
+        type: "warning",
+        title: "Access removed",
+        message: "You are no longer a member of this group.",
+      });
+    }
+
+    setSelectedGroupId(null);
+    setIsGroupInfoOpen(false);
+    setActiveMemberFilter(null);
+    setMobileView("sidebar");
+    navigate("/app", true);
+  }, [
+    isAuthenticated,
+    userId,
+    selectedGroupId,
+    groupFilesError,
+    isGroupsFetched,
+    groups,
+    queryClient,
+    showToast,
+    navigate,
+  ]);
 
   // Deduplicate files across pages to prevent duplicates if uploads/deletions shift offsets
   const allLoadedFiles = useMemo(() => {

@@ -314,10 +314,25 @@ router.delete('/:id/members/:targetUserId', requireAuth, async (req, res) => {
     });
 
     if (!targetMembership) {
-      return res.status(404).json({ message: 'Member not found in group' });
+      return res.status(200).json({
+        success: true,
+        alreadyRemoved: true,
+        message: 'User is no longer a member of this group',
+      });
     }
 
-    await GroupMember.deleteOne({ _id: targetMembership._id });
+    const group = await Group.findById(groupId).select('createdBy').lean();
+    if (!group) {
+      return res.status(404).json({ message: 'Group not found' });
+    }
+
+    if (!isSelfLeaving && group.createdBy && String(group.createdBy) === String(targetUserId)) {
+      return res.status(403).json({
+        message: 'The group owner cannot be removed from the group.',
+      });
+    }
+
+    await GroupMember.deleteMany({ userId: targetUserId, groupId });
 
     // Record activity
     const targetUser = await User.findById(targetUserId);

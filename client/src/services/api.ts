@@ -339,18 +339,57 @@ const authHeaders = (): Record<string, string> => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-async function getError(res: Response): Promise<string> {
+async function readResponsePayload(res: Response): Promise<{ rawText: string; data: any }> {
+  let rawText = '';
+  try {
+    rawText = await res.text();
+  } catch {
+    return { rawText: '', data: null };
+  }
+
+  if (!rawText) {
+    return { rawText: '', data: null };
+  }
+
+  try {
+    return { rawText, data: JSON.parse(rawText) };
+  } catch {
+    return { rawText, data: null };
+  }
+}
+
+async function createApiError(res: Response): Promise<Error & { status?: number }> {
   if (res.status === 401) {
     removeAuthToken();
     localStorage.removeItem('user');
     window.dispatchEvent(new Event('auth:unauthorized'));
   }
-  try {
-    const data = await res.json();
-    return data.message || JSON.stringify(data);
-  } catch {
-    return await res.text();
+
+  const { rawText, data } = await readResponsePayload(res);
+
+  let message = '';
+  if (data && typeof data === 'object') {
+    message = data.message || data.error || '';
   }
+  if (!message && rawText) {
+    if (res.status === 413 || rawText.toLowerCase().includes('entity too large')) {
+      message = 'Attachment is too large for upload (max 4 MB). Please choose a smaller image.';
+    } else if (!rawText.trim().startsWith('<')) {
+      message = rawText.trim();
+    }
+  }
+  if (!message) {
+    message = `Request failed (${res.status})`;
+  }
+
+  const err: Error & { status?: number } = new Error(message);
+  err.status = res.status;
+  return err;
+}
+
+async function getError(res: Response): Promise<string> {
+  const err = await createApiError(res);
+  return err.message;
 }
 
 const getHeaders = () => ({ ...authHeaders(), 'Content-Type': 'application/json' });
@@ -409,13 +448,13 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(userData),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getHierarchies: async (): Promise<HierarchyItem[]> => {
     const res = await fetch(`${API_URL}/hierarchy`);
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -425,7 +464,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -435,7 +474,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -445,7 +484,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken, password }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -474,7 +513,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ idToken }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -505,7 +544,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -515,13 +554,13 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getMe: async (): Promise<User & { token?: string }> => {
     const res = await fetchWithTimeout(`${API_URL}/auth/me`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     const data = await res.json();
     if (data?.token) setAuthToken(data.token);
     if (data?.id || data?._id) { const { token: _t, ...userOnly } = data; setUserInfo(userOnly); }
@@ -534,20 +573,20 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   // Groups
   getGroups: async (): Promise<Group[]> => {
     const res = await fetch(`${API_URL}/groups`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getGroup: async (groupId: string): Promise<Group> => {
     const res = await fetch(`${API_URL}/groups/${groupId}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -557,7 +596,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -567,7 +606,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ inviteCode }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -592,13 +631,13 @@ export const api = {
       method: 'POST',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getGroupInvitation: async (groupId: string): Promise<GroupInvitationManageInfo> => {
     const res = await fetch(`${API_URL}/groups/${groupId}/invitation`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -611,7 +650,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ expiresInDays }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -624,7 +663,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ expiresInDays }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -633,13 +672,13 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getGroupMembers: async (groupId: string): Promise<GroupMemberItem[]> => {
     const res = await fetch(`${API_URL}/groups/${groupId}/members`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -648,7 +687,7 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -658,7 +697,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -667,13 +706,13 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getGroupActivity: async (groupId: string): Promise<ActivityItem[]> => {
     const res = await fetch(`${API_URL}/groups/${groupId}/activity`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -686,7 +725,7 @@ export const api = {
       headers: authHeaders(),
       body: formData,
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -933,7 +972,7 @@ export const api = {
       headers: authHeaders(),
       body: formData,
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -952,7 +991,7 @@ export const api = {
     const res = await fetchWithTimeout(`${API_URL}/files/group/${groupId}?${query.toString()}`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -971,7 +1010,7 @@ export const api = {
     const res = await fetchWithTimeout(`${API_URL}/files/group/${groupId}?${query.toString()}`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -981,7 +1020,7 @@ export const api = {
     const res = await fetch(`${API_URL}/files/${fileId}/thumbnail`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -995,7 +1034,7 @@ export const api = {
     const res = await fetch(`${API_URL}/files?${query.toString()}`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1009,7 +1048,7 @@ export const api = {
     const res = await fetch(`${API_URL}/files/my-uploads?${query.toString()}`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1023,7 +1062,7 @@ export const api = {
     const res = await fetch(`${API_URL}/files/shared-with-me?${query.toString()}`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1032,7 +1071,7 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1055,21 +1094,21 @@ export const api = {
     const res = await fetch(`${API_URL}/files/${fileId}/preview`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   // Dashboard Overview
   getDashboard: async (): Promise<DashboardStats> => {
     const res = await fetch(`${API_URL}/dashboard`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   // User Profile
   getUserProfile: async (userId: string): Promise<{ user: User; commonGroups: Group[]; files: FileItem[]; isSelf: boolean }> => {
     const res = await fetch(`${API_URL}/users/${userId}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1082,7 +1121,7 @@ export const api = {
       headers: authHeaders(),
       body: formData,
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1091,7 +1130,7 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1101,7 +1140,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ newEmail }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1111,7 +1150,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ newEmail, otp }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1125,7 +1164,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1134,7 +1173,7 @@ export const api = {
       method: 'POST',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1146,7 +1185,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify(prefs),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1156,7 +1195,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ password }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1165,7 +1204,7 @@ export const api = {
   // ==============================================================
   getAdminMetrics: async (): Promise<AdminMetrics> => {
     const res = await fetch(`${API_URL}/admin/metrics`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1176,7 +1215,7 @@ export const api = {
     if (params?.role && params.role !== 'all') query.append('role', params.role);
 
     const res = await fetch(`${API_URL}/admin/users?${query.toString()}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1186,7 +1225,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ isActive }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1196,7 +1235,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ role }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1205,7 +1244,7 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1214,7 +1253,7 @@ export const api = {
     if (params?.search) query.append('search', params.search);
 
     const res = await fetch(`${API_URL}/admin/groups?${query.toString()}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1223,7 +1262,7 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1234,7 +1273,7 @@ export const api = {
     if (params?.sort) query.append('sort', params.sort);
 
     const res = await fetch(`${API_URL}/admin/files?${query.toString()}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1243,7 +1282,7 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1254,7 +1293,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ retry }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1262,7 +1301,7 @@ export const api = {
     const res = await fetch(`${API_URL}/ai/analysis/${fileId}/status`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1270,7 +1309,7 @@ export const api = {
     const res = await fetch(`${API_URL}/ai/conversations?fileId=${encodeURIComponent(fileId)}`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1284,7 +1323,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ fileId, title, answerMode }),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1297,7 +1336,7 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1306,7 +1345,7 @@ export const api = {
       method: 'DELETE',
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1316,7 +1355,7 @@ export const api = {
     const res = await fetch(`${API_URL}/ai/conversations/${conversationId}/messages`, {
       headers: getHeaders(),
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1392,7 +1431,7 @@ export const api = {
       headers: getHeaders(),
       signal,
     });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1403,13 +1442,13 @@ export const api = {
     if (params?.limit) query.append('limit', String(params.limit));
 
     const res = await fetch(`${API_URL}/admin/logs?${query.toString()}`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
   getAdminAI: async (): Promise<AdminAITelemetry> => {
     const res = await fetch(`${API_URL}/admin/ai`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 
@@ -1420,18 +1459,26 @@ export const api = {
     emailDeliveryStatus: string;
     message: string;
   }> => {
-    const res = await fetch(`${API_URL}/feedback`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: formData,
-    });
-    if (!res.ok) throw new Error(await getError(res));
-    return res.json();
+    const res = await fetchWithTimeout(
+      `${API_URL}/feedback`,
+      {
+        method: 'POST',
+        headers: authHeaders(),
+        body: formData,
+      },
+      30000
+    );
+    if (!res.ok) throw await createApiError(res);
+    const { data } = await readResponsePayload(res);
+    if (!data || typeof data !== 'object') {
+      throw new Error('Unexpected response from feedback server.');
+    }
+    return data;
   },
 
   getAdminStorage: async (): Promise<AdminStorageTelemetry> => {
     const res = await fetch(`${API_URL}/admin/storage`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(await getError(res));
+    if (!res.ok) throw await createApiError(res);
     return res.json();
   },
 };

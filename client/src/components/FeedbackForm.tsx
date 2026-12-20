@@ -26,10 +26,76 @@ interface FeedbackFormProps {
   doneLabel?: string;
 }
 
-const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+const SAFE_MULTIPART_IMAGE_BYTES = Math.floor(3.5 * 1024 * 1024); // 3.5 MB keeps multipart payload safely below Vercel's ~4.5 MB limit
+const MAX_OUTPUT_IMAGE_BYTES = Math.floor(3.8 * 1024 * 1024);
 const ALLOWED_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_DETAILS_LENGTH = 500;
 const APP_VERSION = "1.0.0";
+
+async function compressScreenshotForUpload(file: File, targetMaxBytes: number): Promise<File> {
+  if (file.size <= targetMaxBytes || typeof document === "undefined") {
+    return file;
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Unable to read image file. Please choose a valid PNG, JPG, or WebP."));
+      el.src = objectUrl;
+    });
+
+    const baseName = file.name.replace(/\.[^.]+$/, "") || "screenshot";
+    const maxDimensions = [1920, 1600, 1280, 1024];
+    let smallestBlob: { blob: Blob; ext: string; mime: string } | null = null;
+
+    for (const maxDim of maxDimensions) {
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const width = Math.max(1, Math.round(img.width * scale));
+      const height = Math.max(1, Math.round(img.height * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const candidates: Array<{ mime: string; ext: string; qualities: number[] }> = [
+        { mime: "image/webp", ext: "webp", qualities: [0.85, 0.72, 0.6] },
+        { mime: "image/jpeg", ext: "jpg", qualities: [0.8, 0.68] },
+      ];
+
+      for (const { mime, ext, qualities } of candidates) {
+        for (const quality of qualities) {
+          const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, mime, quality)
+          );
+          if (!blob) continue;
+          if (!smallestBlob || blob.size < smallestBlob.blob.size) {
+            smallestBlob = { blob, ext, mime };
+          }
+          if (blob.size <= targetMaxBytes) {
+            return new File([blob], `${baseName}.${ext}`, { type: mime });
+          }
+        }
+      }
+    }
+
+    if (smallestBlob && smallestBlob.blob.size <= MAX_OUTPUT_IMAGE_BYTES) {
+      return new File([smallestBlob.blob], `${baseName}.${smallestBlob.ext}`, {
+        type: smallestBlob.mime,
+      });
+    }
+
+    throw new Error(
+      "This screenshot could not be compressed below 4 MB. Please crop or choose a smaller image."
+    );
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 function detectSafeTechContext(route: string) {
   if (typeof window === "undefined") {
@@ -101,6 +167,8 @@ export function FeedbackForm({
   const [screenshotError, setScreenshotError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [optimizingImage, setOptimizingImage] = useState(false);
+  const submittingRef = useRef(false);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
 
   useEffect(() => {
@@ -126,26 +194,39 @@ export function FeedbackForm({
     onCategoryChange?.(next);
   };
 
-  const applyScreenshotFile = (file: File) => {
+  const applyScreenshotFile = async (file: File) => {
     const mime = (file.type || "").toLowerCase();
     if (!ALLOWED_MIME_TYPES.has(mime)) {
       setScreenshotError("Only PNG, JPG, or WebP images are allowed.");
       return;
     }
-    if (file.size > MAX_SCREENSHOT_BYTES) {
-      setScreenshotError("Screenshot must be 5 MB or smaller.");
-      return;
-    }
+
     setScreenshotError("");
+    setSubmitError("");
     if (screenshotPreview) URL.revokeObjectURL(screenshotPreview);
     setScreenshotFile(file);
     setScreenshotPreview(URL.createObjectURL(file));
+
+    if (file.size > SAFE_MULTIPART_IMAGE_BYTES) {
+      setOptimizingImage(true);
+      try {
+        const optimized = await compressScreenshotForUpload(file, SAFE_MULTIPART_IMAGE_BYTES);
+        setScreenshotFile(optimized);
+      } catch (err: any) {
+        setScreenshotError(
+          err?.message ||
+            "This screenshot could not be compressed below 4 MB. Please crop or choose a smaller image."
+        );
+      } finally {
+        setOptimizingImage(false);
+      }
+    }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    applyScreenshotFile(file);
+    void applyScreenshotFile(file);
   };
 
   const handleRemoveScreenshot = (e?: React.MouseEvent) => {
@@ -162,12 +243,12 @@ export function FeedbackForm({
     e.stopPropagation();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) applyScreenshotFile(file);
+    if (file) void applyScreenshotFile(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || submittingRef.current || optimizingImage) return;
 
     const trimmedPrimary = primaryText.trim();
     const trimmedDetails = detailsText.trim();
@@ -182,6 +263,12 @@ export function FeedbackForm({
       return;
     }
 
+    if (screenshotError) {
+      setSubmitError(screenshotError);
+      return;
+    }
+
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const formData = new FormData();
@@ -204,7 +291,11 @@ export function FeedbackForm({
       formData.append("appVersion", techContext.appVersion);
 
       if (screenshotFile) {
-        formData.append("screenshot", screenshotFile);
+        const uploadFile =
+          screenshotFile.size > SAFE_MULTIPART_IMAGE_BYTES
+            ? await compressScreenshotForUpload(screenshotFile, SAFE_MULTIPART_IMAGE_BYTES)
+            : screenshotFile;
+        formData.append("screenshot", uploadFile);
       }
 
       const res = await api.submitFeedback(formData);
@@ -225,6 +316,7 @@ export function FeedbackForm({
         message: msg,
       });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -452,9 +544,11 @@ export function FeedbackForm({
         </div>
       )}
 
-      <button type="submit" className="fs-fb-submit-pill" disabled={submitting}>
+      <button type="submit" className="fs-fb-submit-pill" disabled={submitting || optimizingImage}>
         <Send size={16} />
-        <span>{submitting ? "Submitting..." : "Submit Feedback"}</span>
+        <span>
+          {optimizingImage ? "Optimizing image..." : submitting ? "Submitting..." : "Submit Feedback"}
+        </span>
       </button>
     </form>
   );
