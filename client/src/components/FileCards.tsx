@@ -1,5 +1,5 @@
 import React from "react";
-import { Sparkles, FileText, Clock } from "lucide-react";
+import { FileText, Clock } from "lucide-react";
 import { Icon, Avatar } from "./Icons";
 import { FileThumbnail } from "./FileThumbnail";
 import { FileItem, api } from "../services/api";
@@ -36,7 +36,7 @@ export const FileGridCard = React.memo(function FileGridCard({
   isPriority,
   isMenuOpen,
   isGroupAdmin,
-  isAiSupported,
+  isAiSupported: _isAiSupported,
   formattedTime,
   onToggleMenu,
   onCloseMenu,
@@ -105,18 +105,7 @@ export const FileGridCard = React.memo(function FileGridCard({
               <span>Download</span>
             </a>
 
-            {isAiSupported && (
-              <button
-                className="card-context-item ai-accent menu-action-hover"
-                onClick={() => {
-                  onCloseMenu();
-                  window.open(`/ai-study/${fileId}`, "_blank", "noopener,noreferrer");
-                }}
-              >
-                <Sparkles size={14} />
-                <span>Analyze with AI</span>
-              </button>
-            )}
+            {/* Analyze with AI menu action intentionally disabled; restore /ai-study/:fileId & button to re-enable */}
 
             {(file.canDelete || isGroupAdmin) && (
               <>
@@ -197,7 +186,7 @@ export const FileListRow = React.memo(function FileListRow({
   fileId,
   category,
   isGroupAdmin,
-  isAiSupported,
+  isAiSupported: _isAiSupported,
   formattedTime,
   onPreview,
   onDelete,
@@ -257,15 +246,7 @@ export const FileListRow = React.memo(function FileListRow({
           <Icon name="download" size={15} />
         </a>
 
-        {isAiSupported && (
-          <button
-            className="list-action-btn ai-accent menu-action-hover"
-            title="Analyze with AI"
-            onClick={() => window.open(`/ai-study/${fileId}`, "_blank", "noopener,noreferrer")}
-          >
-            <Sparkles size={15} />
-          </button>
-        )}
+        {/* Analyze with AI action intentionally disabled; restore /ai-study/:fileId & button to re-enable */}
 
         {(file.canDelete || isGroupAdmin) && (
           <button

@@ -23,10 +23,11 @@ const { requireAuth } = require('./middleware/auth');
 const userRoutes = require('./routes/userRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const hierarchyRoutes = require('./routes/hierarchyRoutes');
-const aiRoutes = require('./routes/aiRoutes');
+// Analyze with AI feature intentionally disabled (routes & worker preserved in ./routes/aiRoutes and ./services/aiQueue)
+// const aiRoutes = require('./routes/aiRoutes');
 const feedbackRoutes = require('./routes/feedbackRoutes');
 const invitationRoutes = require('./routes/invitationRoutes');
-const { startAIWorker, stopAIWorker } = require('./services/aiQueue');
+// const { startAIWorker, stopAIWorker } = require('./services/aiQueue');
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -99,7 +100,7 @@ app.get('/api/notifications', requireAuth, dashboardRoutes.getPaginatedNotificat
 app.use('/api/users', userRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/hierarchy', hierarchyRoutes);
-app.use('/api/ai', aiRoutes);
+// app.use('/api/ai', aiRoutes); // Analyze with AI endpoints intentionally disabled
 app.use('/api/feedback', feedbackRoutes);
 app.use('/api/invitations', invitationRoutes);
 
@@ -141,11 +142,7 @@ if (process.env.VERCEL) {
 } else {
   const server = app.listen(PORT, HOST, () => {
     console.log(`Secure FileShare Server running on http://${HOST}:${PORT}`);
-    if (SHOULD_START_AI_WORKER_IN_PROCESS) {
-      startAIWorker();
-    } else {
-      console.log('[Server] START_WORKERS_IN_PROCESS=false — skipping in-process AI worker fork');
-    }
+    // AI worker startup intentionally disabled while Analyze with AI feature is turned off
   });
 
   const gracefulShutdown = async (signal) => {
@@ -161,9 +158,6 @@ if (process.env.VERCEL) {
 
     server.close(async () => {
       try {
-        if (SHOULD_START_AI_WORKER_IN_PROCESS) {
-          stopAIWorker();
-        }
         await mongoose.disconnect().catch(() => {});
         clearTimeout(forceTimer);
         console.log('[Server] Graceful shutdown complete');

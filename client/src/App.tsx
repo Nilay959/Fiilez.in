@@ -8,7 +8,7 @@ import { AuthPage } from "./pages/AuthPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { AdminPage } from "./pages/AdminPage";
 import { AccountPage } from "./pages/AccountPage";
-import { AIStudyPage } from "./pages/AIStudyPage";
+// AI Study Assistant route intentionally disabled; import AIStudyPage from "./pages/AIStudyPage" to re-enable
 import { PublicPageView, PublicPageRoute } from "./pages/PublicPages";
 import { InvitePreviewPage } from "./pages/InvitePreviewPage";
 import { FeedbackPage } from "./pages/FeedbackPage";
@@ -274,7 +274,6 @@ export function AppContent() {
       (savedRedirect.startsWith("/app") ||
         savedRedirect.startsWith("/account") ||
         savedRedirect.startsWith("/admin") ||
-        savedRedirect.startsWith("/ai-study") ||
         savedRedirect.startsWith("/invite/"))
     ) {
       sessionStorage.removeItem("redirect_after_login");
@@ -1082,21 +1081,8 @@ export function AppContent() {
     );
   }
 
-  // 3c. AI STUDY ASSISTANT ROUTE: '/ai-study/:fileId'
-  const aiStudyMatch = normalizedPath.match(/^\/ai-study\/([a-zA-Z0-9_-]+)/);
-  if (aiStudyMatch) {
-    return (
-      <>
-        <PageLoadingBar active={isPageLoading} />
-        <div key={`ai-study-${aiStudyMatch[1]}`} className="page-transition-wrap">
-          <AIStudyPage
-            fileId={aiStudyMatch[1]}
-            onBack={(gid) => navigate(gid ? `/app/groups/${gid}` : "/app")}
-          />
-        </div>
-      </>
-    );
-  }
+  // 3c. AI STUDY ASSISTANT ROUTE ('/ai-study/:fileId') intentionally disabled.
+  // To re-enable: import AIStudyPage and restore the /ai-study/:fileId route block here.
 
   // 4. PROTECTED ROUTES: Starts with '/app'
   if (normalizedPath.startsWith("/app")) {
