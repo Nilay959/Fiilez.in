@@ -286,7 +286,7 @@ router.post('/login', authLimiter, async (req, res) => {
     const normalizedEmail = email.toLowerCase().trim();
 
     // Explicitly select password hash for verification (not exposed by default)
-    const user = await User.findOne({ email: normalizedEmail }).select('+password');
+    const user = await User.findOne({ email: normalizedEmail }).select('+password').lean();
 
     // Generic error message to prevent account enumeration
     if (!user) {
@@ -328,13 +328,13 @@ router.post('/login', authLimiter, async (req, res) => {
       });
     }
 
-    user.lastLogin = new Date();
-    await user.save();
-
     const token = generateToken(user);
-    const avatarUrl = user.avatarKey
-      ? await getThumbnailPresignedUrl(user.avatarKey).catch(() => user.avatar)
-      : user.avatar || '';
+    const [, avatarUrl] = await Promise.all([
+      User.updateOne({ _id: user._id }, { $set: { lastLogin: new Date() } }),
+      user.avatarKey
+        ? getThumbnailPresignedUrl(user.avatarKey).catch(() => user.avatar || '')
+        : Promise.resolve(user.avatar || ''),
+    ]);
 
     res.json({
       message: 'Signed in successfully',
@@ -734,7 +734,7 @@ router.post('/google/login', authLimiter, async (req, res) => {
     const { idToken } = req.body || {};
     const { googleId, email, name, avatar } = await verifyGoogleIdToken(idToken);
 
-    const user = await User.findOne({ googleId });
+    const user = await User.findOne({ googleId }).lean();
 
     if (!user) {
       const existingByEmail = await User.findOne({ email });
@@ -786,13 +786,13 @@ router.post('/google/login', authLimiter, async (req, res) => {
       });
     }
 
-    user.lastLogin = new Date();
-    await user.save();
-
     const token = generateToken(user);
-    const avatarUrl = user.avatarKey
-      ? await getThumbnailPresignedUrl(user.avatarKey).catch(() => user.avatar)
-      : user.avatar || '';
+    const [, avatarUrl] = await Promise.all([
+      User.updateOne({ _id: user._id }, { $set: { lastLogin: new Date() } }),
+      user.avatarKey
+        ? getThumbnailPresignedUrl(user.avatarKey).catch(() => user.avatar || '')
+        : Promise.resolve(user.avatar || ''),
+    ]);
 
     return res.json({
       message: 'Signed in successfully',

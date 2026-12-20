@@ -462,6 +462,11 @@ async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit, ti
 }
 
 export const api = {
+  // Pre-warm serverless backend & DB pool before user submits credentials
+  warmUp: (): void => {
+    fetch(`${API_URL}/health`, { method: 'GET', keepalive: true }).catch(() => {});
+  },
+
   // Authentication
   login: async (credentials: { email: string; password: string }): Promise<{ token: string; user: User; requiresVerification?: boolean; email?: string; maskedEmail?: string; retryAfterSec?: number; devOtp?: string; message?: string }> => {
     const res = await fetch(`${API_URL}/auth/login`, {

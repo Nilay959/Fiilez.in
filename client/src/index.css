@@ -4244,6 +4244,106 @@ button {
   box-shadow: none;
 }
 
+.btn-auth-submit.is-loading,
+.btn-auth-submit.is-loading:disabled {
+  position: relative;
+  overflow: hidden;
+  opacity: 0.96;
+  background: linear-gradient(90deg, #ff7a1a 0%, #ff9a3c 50%, #ff7a1a 100%);
+  background-size: 200% 100%;
+  animation: authButtonPulse 1.6s ease-in-out infinite;
+  box-shadow: 0 6px 20px rgba(255, 122, 26, 0.28);
+}
+
+.btn-auth-submit.is-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.28) 45%,
+    rgba(255, 255, 255, 0.08) 60%,
+    transparent 80%
+  );
+  transform: translateX(-100%);
+  animation: authShimmerSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.auth-loading-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(255, 122, 26, 0.14);
+  overflow: hidden;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.auth-loading-progress-sweep {
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, #ff7a1a, #ffb36b, transparent);
+  animation: authTopBarSweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.auth-dual-spinner {
+  position: relative;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 2px solid rgba(11, 11, 11, 0.22);
+  border-top-color: #0b0b0b;
+  border-right-color: #0b0b0b;
+  animation: spin 0.72s linear infinite;
+  flex-shrink: 0;
+}
+
+.auth-loading-step-text {
+  animation: authStepFadeIn 0.22s ease-out;
+}
+
+@keyframes authShimmerSweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@keyframes authTopBarSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes authButtonPulse {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes authStepFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .btn-spinner-wrap {
   display: flex;
   align-items: center;

@@ -58,6 +58,34 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [loadingStage, setLoadingStage] = useState(0);
+
+  // Pre-warm serverless backend & MongoDB pool while user enters credentials
+  useEffect(() => {
+    api.warmUp();
+  }, []);
+
+  // Progressive status feedback when sign-in / auth takes >1s
+  useEffect(() => {
+    if (!loading && !googleLoading) {
+      setLoadingStage(0);
+      return;
+    }
+    setLoadingStage(0);
+    const t1 = window.setTimeout(() => setLoadingStage(1), 1400);
+    const t2 = window.setTimeout(() => setLoadingStage(2), 3800);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [loading, googleLoading]);
+
+  const signInStatusText =
+    loadingStage === 0
+      ? "Signing in..."
+      : loadingStage === 1
+        ? "Verifying credentials..."
+        : "Securing your session...";
   const [pendingGoogleToken, setPendingGoogleToken] = useState("");
   const [maskedVerifyEmail, setMaskedVerifyEmail] = useState(() => {
     try {
@@ -1015,7 +1043,12 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
         </div>
 
         {/* Right Panel — Authentication Form */}
-        <div className="auth-panel-right">
+        <div className={`auth-panel-right ${loading || googleLoading ? "auth-panel-busy" : ""}`}>
+          {(loading || googleLoading) && (
+            <div className="auth-loading-progress-bar" aria-hidden="true">
+              <div className="auth-loading-progress-sweep" />
+            </div>
+          )}
           {/* Back to Home Link in upper-right */}
           <button
             type="button"
@@ -1154,11 +1187,17 @@ export function AuthPage({ onAuthSuccess, initialRoute, onNavigate }: AuthPagePr
                   </label>
                 </div>
 
-                <button type="submit" className="btn-auth-submit" disabled={loading || googleLoading}>
+                <button
+                  type="submit"
+                  className={`btn-auth-submit ${loading ? "is-loading" : ""}`}
+                  disabled={loading || googleLoading}
+                >
                   {loading ? (
                     <div className="btn-spinner-wrap">
-                      <div className="mini-spinner" />
-                      <span>Signing in...</span>
+                      <span className="auth-dual-spinner" aria-hidden="true" />
+                      <span key={loadingStage} className="auth-loading-step-text">
+                        {signInStatusText}
+                      </span>
                     </div>
                   ) : (
                     <span>Sign In</span>
