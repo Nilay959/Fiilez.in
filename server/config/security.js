@@ -139,6 +139,9 @@ const getAllowedOrigins = () => {
     'http://127.0.0.1:5173',
     'http://localhost:3000',
     'http://127.0.0.1:3000',
+    'https://fiilez.in',
+    'https://www.fiilez.in',
+    'https://college-file-sharing-platform.vercel.app',
   ];
   if (process.env.CLIENT_URL) {
     for (const origin of process.env.CLIENT_URL.split(',')) {

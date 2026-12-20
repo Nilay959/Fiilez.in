@@ -60,7 +60,7 @@ function decryptInvitationToken(payload) {
 function getFrontendBaseUrl(req = null) {
   const configured =
     process.env.FRONTEND_URL ||
-    process.env.CLIENT_URL ||
+    (process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',')[0] : '') ||
     process.env.APP_URL ||
     '';
   if (configured && configured.trim()) {
@@ -72,7 +72,7 @@ function getFrontendBaseUrl(req = null) {
       return origin.replace(/\/+$/, '');
     }
   }
-  return 'https://college-file-sharing-platform.vercel.app';
+  return 'https://fiilez.in';
 }
 
 function buildInvitationUrl(rawToken, req = null) {
