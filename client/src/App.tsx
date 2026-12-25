@@ -10,6 +10,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { AccountPage } from "./pages/AccountPage";
 // AI Study Assistant route intentionally disabled; import AIStudyPage from "./pages/AIStudyPage" to re-enable
 import { PublicPageView, PublicPageRoute } from "./pages/PublicPages";
+import { getArticleBySlug } from "./data/learningArticles";
 import { InvitePreviewPage } from "./pages/InvitePreviewPage";
 import { FeedbackPage } from "./pages/FeedbackPage";
 import { FeedbackWidget } from "./components/FeedbackWidget";
@@ -788,7 +789,7 @@ export function AppContent() {
     },
     "/about": {
       title: "About Fiilez | Private Academic File Sharing",
-      description: "Learn how Fiilez helps study groups organize files, preview documents, and study with AI.",
+      description: "Learn how Fiilez helps academic study groups organize course files, preview documents, and collaborate privately.",
     },
     "/contact": {
       title: "Contact & Support | Fiilez",
@@ -804,15 +805,22 @@ export function AppContent() {
     },
     "/faq": {
       title: "Frequently Asked Questions | Fiilez",
-      description: "Answers to common questions about Fiilez groups, private storage, AI study notes, and feedback.",
+      description: "Answers to common questions about Fiilez groups, 50 MB direct R2 uploads, authentication, and support.",
     },
     "/docs": {
       title: "Documentation & Guide | Fiilez",
-      description: "Step-by-step guide to creating groups, uploading files, and using AI Study Notes in Fiilez.",
+      description: "Complete getting-started guide for Fiilez accounts, study groups, 50 MB direct uploads, previews, and troubleshooting.",
+    },
+    "/learn": {
+      title: "Learning Center & Study Guides | Fiilez",
+      description: "Practical guides on organizing college notes, managing study groups, formatting PDFs, and preparing for exams.",
     },
   };
 
-  const isPublicInfoRoute = normalizedPath in PUBLIC_PAGE_META;
+  const learnArticleMatch = normalizedPath.match(/^\/learn\/([a-z0-9-]+)$/);
+  const learnArticleSlug = learnArticleMatch ? learnArticleMatch[1] : undefined;
+  const activeLearnArticle = learnArticleSlug ? getArticleBySlug(learnArticleSlug) : undefined;
+  const isPublicInfoRoute = normalizedPath in PUBLIC_PAGE_META || Boolean(learnArticleMatch);
   const isAuthRoute =
     normalizedPath === "/login" ||
     normalizedPath === "/register" ||
@@ -850,38 +858,159 @@ export function AppContent() {
       el.content = content;
     };
 
-    const isPublicIndexable = normalizedPath === "/" || isPublicInfoRoute;
-    upsertMeta("robots", isPublicIndexable ? "index, follow" : "noindex, nofollow");
+    const upsertOgMeta = (property: string, content: string) => {
+      let el = document.querySelector(`meta[property="${property}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement("meta");
+        el.setAttribute("property", property);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
 
-    if (isPublicInfoRoute) {
+    const upsertCanonical = (href: string) => {
+      let el = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!el) {
+        el = document.createElement("link");
+        el.rel = "canonical";
+        document.head.appendChild(el);
+      }
+      el.href = href;
+    };
+
+    const upsertJsonLd = (data: Record<string, unknown> | null) => {
+      const existing = document.getElementById("fs-structured-data");
+      if (!data) {
+        existing?.remove();
+        return;
+      }
+      let script = existing as HTMLScriptElement | null;
+      if (!script) {
+        script = document.createElement("script");
+        script.id = "fs-structured-data";
+        script.type = "application/ld+json";
+        document.head.appendChild(script);
+      }
+      script.textContent = JSON.stringify(data);
+    };
+
+    const isPublicIndexable =
+      normalizedPath === "/" ||
+      (normalizedPath in PUBLIC_PAGE_META) ||
+      Boolean(activeLearnArticle);
+    const canonicalUrl = `https://fiilez.in${normalizedPath === "/" ? "/" : normalizedPath}`;
+    upsertMeta("robots", isPublicIndexable ? "index, follow" : "noindex, nofollow");
+    upsertCanonical(canonicalUrl);
+    upsertOgMeta("og:url", canonicalUrl);
+
+    if (activeLearnArticle) {
+      const articleTitle = `${activeLearnArticle.title} | Fiilez Learning Centre`;
+      document.title = articleTitle;
+      upsertMeta("description", activeLearnArticle.description);
+      upsertOgMeta("og:title", articleTitle);
+      upsertOgMeta("og:description", activeLearnArticle.description);
+      upsertOgMeta("og:type", "article");
+      upsertJsonLd({
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Article",
+            headline: activeLearnArticle.title,
+            description: activeLearnArticle.description,
+            datePublished: activeLearnArticle.publishedAt,
+            dateModified: activeLearnArticle.updatedAt,
+            articleSection: activeLearnArticle.category,
+            author: { "@type": "Organization", name: "Fiilez" },
+            publisher: { "@type": "Organization", name: "Fiilez", url: "https://fiilez.in" },
+            mainEntityOfPage: canonicalUrl,
+          },
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "Home", item: "https://fiilez.in/" },
+              { "@type": "ListItem", position: 2, name: "Learning Centre", item: "https://fiilez.in/learn" },
+              { "@type": "ListItem", position: 3, name: activeLearnArticle.title, item: canonicalUrl },
+            ],
+          },
+        ],
+      });
+      return;
+    }
+
+    if (learnArticleMatch && !activeLearnArticle) {
+      document.title = "Guide Not Found | Fiilez Learning Centre";
+      upsertMeta("description", "Explore Fiilez study and file collaboration guides.");
+      upsertOgMeta("og:title", "Guide Not Found | Fiilez Learning Centre");
+      upsertOgMeta("og:description", "Explore Fiilez study and file collaboration guides.");
+      upsertOgMeta("og:type", "website");
+      upsertJsonLd(null);
+      return;
+    }
+
+    if (normalizedPath in PUBLIC_PAGE_META) {
       const meta = PUBLIC_PAGE_META[normalizedPath as PublicPageRoute];
       document.title = meta.title;
       upsertMeta("description", meta.description);
+      upsertOgMeta("og:title", meta.title);
+      upsertOgMeta("og:description", meta.description);
+      upsertOgMeta("og:type", "website");
+      if (normalizedPath === "/docs" || normalizedPath === "/learn") {
+        upsertJsonLd({
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "Home", item: "https://fiilez.in/" },
+            {
+              "@type": "ListItem",
+              position: 2,
+              name: normalizedPath === "/docs" ? "Documentation" : "Learning Centre",
+              item: canonicalUrl,
+            },
+          ],
+        });
+      } else {
+        upsertJsonLd(null);
+      }
       return;
     }
 
     if (normalizedPath.startsWith("/ai-study/") || normalizedPath.startsWith("/app/preview/")) {
+      upsertJsonLd(null);
       return; // Managed by AIStudyPage / StandaloneFilePreview
     }
     if (previewFile?.originalName) {
       document.title = `Preview - ${previewFile.originalName} | Fiilez`;
+      upsertJsonLd(null);
     } else if (normalizedPath === "/report-bug") {
       document.title = "Report a Bug / Suggestions | Fiilez";
+      upsertJsonLd(null);
     } else if (normalizedPath === "/account") {
       document.title = "Account Settings | Fiilez";
+      upsertJsonLd(null);
     } else if (normalizedPath.startsWith("/admin")) {
       document.title = "Admin Portal | Fiilez";
+      upsertJsonLd(null);
     } else if (normalizedPath.startsWith("/app")) {
       document.title = currentGroup?.name ? `${currentGroup.name} | Fiilez` : "Workspace | Fiilez";
+      upsertJsonLd(null);
     } else if (normalizedPath === "/login") {
       document.title = "Sign In | Fiilez";
+      upsertJsonLd(null);
     } else if (normalizedPath === "/register") {
       document.title = "Register | Fiilez";
+      upsertJsonLd(null);
     } else {
       document.title = "Fiilez — Private Academic File Sharing";
-      upsertMeta("description", "Private collaborative file sharing, fast document previews, and AI study notes for academic groups.");
+      upsertMeta("description", "Private collaborative file sharing, fast document previews, and organized study workspaces for academic groups.");
+      upsertJsonLd({
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        name: "Fiilez",
+        url: "https://fiilez.in",
+        description: "Private collaborative file sharing and organized study workspaces for academic groups.",
+      });
     }
-  }, [normalizedPath, isPublicInfoRoute, currentGroup?.name, previewFile?.originalName]);
+  }, [normalizedPath, isPublicInfoRoute, activeLearnArticle, learnArticleMatch, currentGroup?.name, previewFile?.originalName]);
 
   const hasBlockingModal = Boolean(
     createGroupOpen ||
@@ -949,6 +1078,7 @@ export function AppContent() {
         <div key={`public-${normalizedPath}`} className="page-transition-wrap">
           <PublicPageView
             route={normalizedPath as PublicPageRoute}
+            articleSlug={learnArticleSlug}
             user={user}
             isAuthenticated={isAuthenticated}
             onNavigate={navigate}

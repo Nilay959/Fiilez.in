@@ -1,7 +1,8 @@
 {
-  "description": "Streamline project management with intuitive task tracking and collaboration tools designed for teams to enhance productivity and communication.",
+  "title": "Fiilez — Private Academic File Sharing",
+  "description": "Private collaborative file sharing, fast document previews, and organized study workspaces for college classes and study groups.",
   "robots": {
-    "index": false
+    "index": true
   },
   "accessibility": {
     "addBypassLinks": false,

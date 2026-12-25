@@ -7,6 +7,7 @@ Allow: /privacy-policy
 Allow: /terms
 Allow: /faq
 Allow: /docs
+Allow: /learn
 
 Disallow: /app
 Disallow: /admin
@@ -14,4 +15,4 @@ Disallow: /account
 Disallow: /ai-study
 Disallow: /api
 
-Sitemap: /sitemap.xml
+Sitemap: https://fiilez.in/sitemap.xml

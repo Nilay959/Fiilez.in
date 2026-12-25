@@ -2122,6 +2122,10 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
                 Documentation
               </a>
               <br />
+              <a href="/learn" onClick={(e) => handleRouteLink(e, '/learn')}>
+                Learning Center
+              </a>
+              <br />
               <a href="/faq" onClick={(e) => handleRouteLink(e, '/faq')}>
                 FAQ
               </a>
