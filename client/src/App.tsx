@@ -903,6 +903,27 @@ export function AppContent() {
     upsertCanonical(canonicalUrl);
     upsertOgMeta("og:url", canonicalUrl);
 
+    // Restrict Google AdSense script exclusively to suitable public content routes
+    const existingAdSense = document.querySelector(
+      'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
+    );
+    if (isPublicIndexable) {
+      if (!existingAdSense) {
+        const adScript = document.createElement("script");
+        adScript.async = true;
+        adScript.src =
+          "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8592649978959633";
+        adScript.crossOrigin = "anonymous";
+        document.head.appendChild(adScript);
+      }
+      if (existingAdSense) {
+        existingAdSense.remove();
+      }
+      document
+        .querySelectorAll('ins.adsbygoogle, iframe[id^="aswift_"], iframe[id^="google_esf"]')
+        .forEach((el) => el.remove());
+    }
+
     if (activeLearnArticle) {
       const articleTitle = `${activeLearnArticle.title} | Fiilez Learning Centre`;
       document.title = articleTitle;

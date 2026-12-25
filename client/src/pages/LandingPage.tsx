@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Menu, X, ChevronRight } from 'lucide-react';
 import '../styles/landing.css';
 import { BrandLogo } from '../components/BrandLogo';
 
@@ -1010,6 +1011,8 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
     },
   ];
 
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const pillNavItems = [
     { id: 'top', label: 'Home' },
     { id: 'features', label: 'Features' },
@@ -1045,8 +1048,14 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
                 </a>
               );
             })}
+            <a href="/learn" onClick={(e) => handleRouteLink(e, '/learn')}>
+              Learning Centre
+            </a>
+            <a href="/docs" onClick={(e) => handleRouteLink(e, '/docs')}>
+              Documentation
+            </a>
           </nav>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <a
               className="btn bg2 hm"
               href={signInTarget}
@@ -1063,8 +1072,128 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
             >
               Get Started
             </a>
+            <button
+              type="button"
+              className="fs-landing-mobile-toggle"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="fs-landing-mobile-menu"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+            >
+              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           </div>
         </div>
+        {mobileMenuOpen && (
+          <nav
+            id="fs-landing-mobile-menu"
+            className="fs-landing-mobile-drawer"
+            aria-label="Mobile navigation"
+          >
+            <a
+              href="#features"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleSectionScroll(e, 'features');
+              }}
+            >
+              <span>Features</span>
+              <ChevronRight size={15} />
+            </a>
+            <a
+              href="#how"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleSectionScroll(e, 'how');
+              }}
+            >
+              <span>How It Works</span>
+              <ChevronRight size={15} />
+            </a>
+            <a
+              href="#security"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleSectionScroll(e, 'security');
+              }}
+            >
+              <span>Security</span>
+              <ChevronRight size={15} />
+            </a>
+            <a
+              href="/learn"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleRouteLink(e, '/learn');
+              }}
+            >
+              <span>Learning Centre</span>
+              <ChevronRight size={15} />
+            </a>
+            <a
+              href="/docs"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleRouteLink(e, '/docs');
+              }}
+            >
+              <span>Documentation</span>
+              <ChevronRight size={15} />
+            </a>
+            <a
+              href="/about"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleRouteLink(e, '/about');
+              }}
+            >
+              <span>About</span>
+              <ChevronRight size={15} />
+            </a>
+            <a
+              href="/faq"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleRouteLink(e, '/faq');
+              }}
+            >
+              <span>FAQ</span>
+              <ChevronRight size={15} />
+            </a>
+            <a
+              href="/contact"
+              onClick={(e) => {
+                setMobileMenuOpen(false);
+                handleRouteLink(e, '/contact');
+              }}
+            >
+              <span>Contact</span>
+              <ChevronRight size={15} />
+            </a>
+            <div className="fs-landing-mobile-auth">
+              <a
+                className="btn bg2"
+                href={signInTarget}
+                onClick={(e) => {
+                  setMobileMenuOpen(false);
+                  handleRouteLink(e, signInTarget);
+                }}
+              >
+                Sign In
+              </a>
+              <a
+                className="btn bo"
+                href={getStartedTarget}
+                onClick={(e) => {
+                  setMobileMenuOpen(false);
+                  handleRouteLink(e, getStartedTarget);
+                }}
+              >
+                Get Started
+              </a>
+            </div>
+          </nav>
+        )}
         <i className="prog" id="prog" />
       </header>
 
@@ -1080,7 +1209,6 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
             className="ha mono"
             style={{
               marginTop: 110,
-              animationDelay: '2.4s',
               border: '1px solid #303030',
               borderRadius: 99,
               padding: '7px 14px',
@@ -1106,12 +1234,11 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
               color: '#AAAAAA',
               fontSize: 17,
               lineHeight: 1.65,
-              animationDelay: '3.5s',
             }}
           >
             Notes, practicals, assignments and study resources — bring everything your group shares
-            into one organised space. Discover resources from classmates, keep files within your
-            groups, and turn supported documents into AI-powered study sessions.
+            into one organised space. Discover resources from classmates, and keep course files
+            private inside your groups.
           </p>
           <div
             className="ha"
@@ -1121,7 +1248,6 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
               marginTop: 32,
               flexWrap: 'wrap',
               justifyContent: 'center',
-              animationDelay: '3.75s',
             }}
           >
             <a
@@ -2110,10 +2236,6 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
               <br />
               <a href="#security" onClick={(e) => handleSectionScroll(e, 'security')}>
                 Security
-              </a>
-              <br />
-              <a href="#ai" onClick={(e) => handleSectionScroll(e, 'ai')}>
-                AI Study Assistant
               </a>
             </div>
             <div>
