@@ -24,6 +24,35 @@ const PUBLIC_DUAL_SIDEBAR_PATHS = new Set([
   "/terms",
 ]);
 
+interface VerticalSidebarUnitConfig {
+  id: string;
+  key: string;
+  src: string;
+  width: number;
+  height: number;
+}
+
+// Each vertical placement requires its own independent Adsterra zone ID to avoid duplicate requests.
+const LEFT_SIDEBAR_UNITS: VerticalSidebarUnitConfig[] = [
+  {
+    id: "sidebar-left-160x600",
+    key: LEFT_SIDEBAR_KEY,
+    src: LEFT_SIDEBAR_SRC,
+    width: 160,
+    height: 600,
+  },
+];
+
+const RIGHT_SIDEBAR_UNITS: VerticalSidebarUnitConfig[] = [
+  {
+    id: "sidebar-right-160x300",
+    key: RIGHT_SIDEBAR_KEY,
+    src: RIGHT_SIDEBAR_SRC,
+    width: 160,
+    height: 300,
+  },
+];
+
 declare global {
   interface Window {
     atOptions?: {
@@ -156,44 +185,72 @@ export function AdsterraDisplayBanner({ routeKey, className = "" }: AdUnitProps)
     if (!isDesktop || typeof window === "undefined" || typeof document === "undefined") {
       return;
     }
-    if (isAdsterraExcludedPath(window.location.pathname)) return;
+    if (!isDualSidebarPublicRoute(window.location.pathname)) return;
     const containerEl = containerRef.current;
     if (!containerEl) return;
 
     setAdFailed(false);
-
-    document
-      .querySelectorAll('script[data-adsterra-unit="display-728x90"]')
-      .forEach((node) => node.remove());
-    containerEl.innerHTML = "";
-
     let cancelled = false;
+    let activeScript: HTMLScriptElement | null = null;
 
-    window.atOptions = {
-      key: DISPLAY_BANNER_KEY,
-      format: "iframe",
-      height: 90,
-      width: 728,
-      params: {},
-    };
+    enqueueAdsterraInit(
+      () =>
+        new Promise<void>((resolve) => {
+          if (
+            cancelled ||
+            !containerEl.isConnected ||
+            !isDualSidebarPublicRoute(window.location.pathname)
+          ) {
+            resolve();
+            return;
+          }
 
-    const script = document.createElement("script");
-    script.src = DISPLAY_BANNER_SRC;
-    script.setAttribute("data-cfasync", "false");
-    script.setAttribute("data-adsterra-unit", "display-728x90");
-    script.onerror = () => {
-      if (!cancelled) setAdFailed(true);
-    };
+          document
+            .querySelectorAll('script[data-adsterra-unit="display-728x90"]')
+            .forEach((node) => node.remove());
+          containerEl.innerHTML = "";
 
-    try {
-      containerEl.appendChild(script);
-    } catch {
-      setAdFailed(true);
-    }
+          window.atOptions = {
+            key: DISPLAY_BANNER_KEY,
+            format: "iframe",
+            height: 90,
+            width: 728,
+            params: {},
+          };
+
+          const script = document.createElement("script");
+          script.src = DISPLAY_BANNER_SRC;
+          script.setAttribute("data-cfasync", "false");
+          script.setAttribute("data-adsterra-unit", "display-728x90");
+          activeScript = script;
+
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            resolve();
+          };
+
+          const timer = window.setTimeout(finish, 2500);
+          script.onload = finish;
+          script.onerror = () => {
+            if (!cancelled) setAdFailed(true);
+            finish();
+          };
+
+          try {
+            containerEl.appendChild(script);
+          } catch {
+            if (!cancelled) setAdFailed(true);
+            finish();
+          }
+        })
+    );
 
     return () => {
       cancelled = true;
-      script.remove();
+      if (activeScript) activeScript.remove();
       containerEl.innerHTML = "";
     };
   }, [isDesktop, routeKey]);
@@ -205,7 +262,7 @@ export function AdsterraDisplayBanner({ routeKey, className = "" }: AdUnitProps)
       className={`fs-adsterra-slot fs-adsterra-display ${className}`.trim()}
       aria-label="Advertisement"
     >
-      <span className="fs-adsterra-label">Advertisement</span>
+      <span className="fs-adsterra-label">ADVERTISEMENT</span>
       <div ref={containerRef} className="fs-adsterra-display-frame" />
     </aside>
   );
@@ -336,27 +393,33 @@ export function AdsterraDualSidebarLayout({
   return (
     <div className="fs-dual-ad-shell">
       <aside className="fs-dual-ad-rail is-left" aria-label="Advertisement">
-        <AdsterraSidebarUnit
-          adKey={LEFT_SIDEBAR_KEY}
-          scriptSrc={LEFT_SIDEBAR_SRC}
-          width={160}
-          height={600}
-          unitId="sidebar-left-160x600"
-          routeKey={routePath}
-        />
+        {LEFT_SIDEBAR_UNITS.map((unit) => (
+          <AdsterraSidebarUnit
+            key={unit.id}
+            adKey={unit.key}
+            scriptSrc={unit.src}
+            width={unit.width}
+            height={unit.height}
+            unitId={unit.id}
+            routeKey="public-dual-shell"
+          />
+        ))}
       </aside>
 
       <div className="fs-dual-ad-center">{children}</div>
 
       <aside className="fs-dual-ad-rail is-right" aria-label="Advertisement">
-        <AdsterraSidebarUnit
-          adKey={RIGHT_SIDEBAR_KEY}
-          scriptSrc={RIGHT_SIDEBAR_SRC}
-          width={160}
-          height={300}
-          unitId="sidebar-right-160x300"
-          routeKey={routePath}
-        />
+        {RIGHT_SIDEBAR_UNITS.map((unit) => (
+          <AdsterraSidebarUnit
+            key={unit.id}
+            adKey={unit.key}
+            scriptSrc={unit.src}
+            width={unit.width}
+            height={unit.height}
+            unitId={unit.id}
+            routeKey="public-dual-shell"
+          />
+        ))}
       </aside>
     </div>
   );

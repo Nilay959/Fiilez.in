@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Menu, X, ChevronRight } from 'lucide-react';
 import '../styles/landing.css';
 import { BrandLogo } from '../components/BrandLogo';
+import { AdsterraDisplayBanner } from '../components/public/AdsterraAds';
 
 interface LandingPageProps {
   onNavigate: (path: string) => void;
@@ -2203,6 +2204,10 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
           </div>
         </div>
       </section>
+
+      <div className="fs-bottom-banner-wrap">
+        <AdsterraDisplayBanner routeKey="landing-bottom" className="fs-bottom-banner" />
+      </div>
 
       <footer style={{ padding: '48px 0 36px' }}>
         <div

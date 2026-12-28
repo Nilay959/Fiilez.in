@@ -1092,43 +1092,34 @@ export function AppContent() {
     );
   }
 
-  // 1b. PUBLIC INFO & SUPPORT ROUTES (Accessible without login)
-  if (isPublicInfoRoute) {
+  // 1. PUBLIC PAGES WITH DUAL ADSTERRA SIDEBARS ('/' and Public Info / Support routes)
+  if (isPublicInfoRoute || normalizedPath === "/") {
     return (
       <>
         <PageLoadingBar active={isPageLoading} />
-        <div key={`public-${normalizedPath}`} className="page-transition-wrap">
-          <AdsterraDualSidebarLayout routePath={normalizedPath}>
-            <PublicPageView
-              route={normalizedPath as PublicPageRoute}
-              articleSlug={learnArticleSlug}
-              user={user}
-              isAuthenticated={isAuthenticated}
-              onNavigate={navigate}
-            />
-          </AdsterraDualSidebarLayout>
-        </div>
+        <AdsterraDualSidebarLayout routePath={normalizedPath}>
+          {normalizedPath === "/" ? (
+            <div key="landing-page" className="page-transition-wrap">
+              <LandingPage
+                onNavigate={navigate}
+                isAuthenticated={isAuthenticated}
+              />
+            </div>
+          ) : (
+            <div key="public-pages-view" className="page-transition-wrap">
+              <PublicPageView
+                route={normalizedPath as PublicPageRoute}
+                articleSlug={learnArticleSlug}
+                user={user}
+                isAuthenticated={isAuthenticated}
+                onNavigate={navigate}
+              />
+            </div>
+          )}
+        </AdsterraDualSidebarLayout>
         {normalizedPath !== "/feedback" && (
           <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
         )}
-      </>
-    );
-  }
-
-  // 1. PUBLIC ROUTE: Landing Page ('/')
-  if (normalizedPath === "/") {
-    return (
-      <>
-        <PageLoadingBar active={isPageLoading} />
-        <div key="landing-page" className="page-transition-wrap">
-          <AdsterraDualSidebarLayout routePath={normalizedPath}>
-            <LandingPage
-              onNavigate={navigate}
-              isAuthenticated={isAuthenticated}
-            />
-          </AdsterraDualSidebarLayout>
-        </div>
-        <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
       </>
     );
   }

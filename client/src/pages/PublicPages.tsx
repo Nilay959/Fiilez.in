@@ -19,6 +19,7 @@ import { FeedbackForm, FeedbackCategory } from "../components/FeedbackForm";
 import WaveBackground from "../components/WaveBackground";
 import { DocsView } from "../components/public/DocsView";
 import { LearningCenterView } from "../components/public/LearningCenterView";
+import { AdsterraDisplayBanner } from "../components/public/AdsterraAds";
 import { PublicLink } from "../components/public/PublicLink";
 
 export type PublicPageRoute =
@@ -1002,6 +1003,10 @@ export function PublicPageView({
           </div>
         )}
       </main>
+
+      <div className="fs-bottom-banner-wrap is-public-pages">
+        <AdsterraDisplayBanner routeKey="public-bottom-banner" className="fs-bottom-banner" />
+      </div>
 
       <PublicFooter onNavigate={onNavigate} />
     </div>
