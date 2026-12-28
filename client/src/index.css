@@ -13673,6 +13673,51 @@ button {
   color: #FFFFFF;
 }
 
+.fs-adsterra-slot {
+  margin: 28px 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #242424;
+  background: #111111;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.fs-adsterra-label {
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #737373;
+  line-height: 1;
+}
+
+.fs-adsterra-native-container {
+  width: 100%;
+  min-height: 90px;
+}
+
+.fs-adsterra-display-frame {
+  width: 728px;
+  max-width: 100%;
+  min-height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+@media (max-width: 767px) {
+  .fs-adsterra-display {
+    display: none;
+  }
+}
+
 .fs-public-nav-link:focus-visible,
 .fs-public-brand:focus-visible,
 .fs-public-card-action:focus-visible,
