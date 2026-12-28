@@ -6,6 +6,24 @@ const NATIVE_CONTAINER_ID = "container-dbbb2377f87b9645b3e889be01a10bdc";
 const DISPLAY_BANNER_KEY = "27ebc8809652e4873d58fc433a995413";
 const DISPLAY_BANNER_SRC = `https://bauval.org/22/${DISPLAY_BANNER_KEY}`;
 
+const LEFT_SIDEBAR_KEY = "37347e39350401159c06391a6a93bc22";
+const LEFT_SIDEBAR_SRC = `https://bauval.org/22/${LEFT_SIDEBAR_KEY}`;
+
+const RIGHT_SIDEBAR_KEY = "82ccf10531667398b5b2ba52e58ef0db";
+const RIGHT_SIDEBAR_SRC = `https://bauval.org/22/${RIGHT_SIDEBAR_KEY}`;
+
+const PUBLIC_DUAL_SIDEBAR_PATHS = new Set([
+  "/",
+  "/learn",
+  "/docs",
+  "/about",
+  "/faq",
+  "/contact",
+  "/feedback",
+  "/privacy-policy",
+  "/terms",
+]);
+
 declare global {
   interface Window {
     atOptions?: {
@@ -18,24 +36,44 @@ declare global {
   }
 }
 
-export function isAdsterraExcludedPath(pathname: string): boolean {
-  const normalized = (pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
-  return normalized === "/login" || normalized === "/register";
+// Serialize window.atOptions script initialization so concurrent iframe units never overwrite each other.
+let adsterraInitQueue: Promise<void> = Promise.resolve();
+
+function enqueueAdsterraInit(task: () => Promise<void>): void {
+  adsterraInitQueue = adsterraInitQueue.then(task, task);
 }
 
-function useIsDesktopViewport(): boolean | null {
-  const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
+export function isAdsterraExcludedPath(pathname: string): boolean {
+  const normalized = (pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+  return (
+    normalized === "/login" ||
+    normalized === "/register" ||
+    normalized.startsWith("/app") ||
+    normalized === "/account" ||
+    normalized.startsWith("/admin")
+  );
+}
+
+export function isDualSidebarPublicRoute(pathname: string): boolean {
+  const normalized = (pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+  if (PUBLIC_DUAL_SIDEBAR_PATHS.has(normalized)) return true;
+  if (/^\/learn\/[a-z0-9-]+$/i.test(normalized)) return true;
+  return false;
+}
+
+function useMediaMatch(query: string): boolean | null {
+  const [matches, setMatches] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(min-width: 768px)");
-    const update = () => setIsDesktop(mq.matches);
+    const mq = window.matchMedia(query);
+    const update = () => setMatches(mq.matches);
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
-  }, []);
+  }, [query]);
 
-  return isDesktop;
+  return matches;
 }
 
 interface AdUnitProps {
@@ -44,8 +82,7 @@ interface AdUnitProps {
 }
 
 /**
- * Adsterra Native Banner — placed naturally inside article content or as a responsive
- * mobile/compact placement on eligible routes. Cleans up script & DOM on unmount.
+ * Preserved Adsterra Native Banner unit (not rendered simultaneously with dual sidebars).
  */
 export function AdsterraNativeBanner({ routeKey, className = "" }: AdUnitProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
@@ -108,12 +145,11 @@ export function AdsterraNativeBanner({ routeKey, className = "" }: AdUnitProps) 
 }
 
 /**
- * Adsterra 728x90 Display Banner — shown only on desktop viewports (>= 768px)
- * and hidden on smaller screens to prevent horizontal overflow.
+ * Preserved Adsterra 728x90 Display Banner unit (not rendered simultaneously with dual sidebars).
  */
 export function AdsterraDisplayBanner({ routeKey, className = "" }: AdUnitProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const isDesktop = useIsDesktopViewport();
+  const isDesktop = useMediaMatch("(min-width: 768px)");
   const [adFailed, setAdFailed] = useState(false);
 
   useEffect(() => {
@@ -175,42 +211,153 @@ export function AdsterraDisplayBanner({ routeKey, className = "" }: AdUnitProps)
   );
 }
 
-interface AdsterraRoutePlacementProps {
+interface SidebarUnitProps {
+  adKey: string;
+  scriptSrc: string;
+  width: number;
+  height: number;
+  unitId: string;
+  routeKey: string;
+}
+
+function AdsterraSidebarUnit({
+  adKey,
+  scriptSrc,
+  width,
+  height,
+  unitId,
+  routeKey,
+}: SidebarUnitProps) {
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const [adFailed, setAdFailed] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (!isDualSidebarPublicRoute(window.location.pathname)) return;
+    const frameEl = frameRef.current;
+    if (!frameEl) return;
+
+    setAdFailed(false);
+    let cancelled = false;
+    let activeScript: HTMLScriptElement | null = null;
+
+    enqueueAdsterraInit(
+      () =>
+        new Promise<void>((resolve) => {
+          if (cancelled || !frameEl.isConnected || !isDualSidebarPublicRoute(window.location.pathname)) {
+            resolve();
+            return;
+          }
+
+          document
+            .querySelectorAll(`script[data-adsterra-unit="${unitId}"]`)
+            .forEach((node) => node.remove());
+          frameEl.innerHTML = "";
+
+          window.atOptions = {
+            key: adKey,
+            format: "iframe",
+            height,
+            width,
+            params: {},
+          };
+
+          const script = document.createElement("script");
+          script.src = scriptSrc;
+          script.setAttribute("data-cfasync", "false");
+          script.setAttribute("data-adsterra-unit", unitId);
+          activeScript = script;
+
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            resolve();
+          };
+
+          const timer = window.setTimeout(finish, 2500);
+          script.onload = finish;
+          script.onerror = () => {
+            if (!cancelled) setAdFailed(true);
+            finish();
+          };
+
+          try {
+            frameEl.appendChild(script);
+          } catch {
+            if (!cancelled) setAdFailed(true);
+            finish();
+          }
+        })
+    );
+
+    return () => {
+      cancelled = true;
+      if (activeScript) activeScript.remove();
+      frameEl.innerHTML = "";
+    };
+  }, [adKey, scriptSrc, width, height, unitId, routeKey]);
+
+  if (adFailed) return null;
+
+  return (
+    <div className="fs-dual-ad-card">
+      <span className="fs-adsterra-label">ADVERTISEMENT</span>
+      <div
+        ref={frameRef}
+        className={`fs-dual-ad-frame is-${width}x${height}`}
+      />
+    </div>
+  );
+}
+
+interface AdsterraDualSidebarLayoutProps {
   routePath: string;
-  variant?: "public" | "workspace" | "page" | "preview";
+  children: React.ReactNode;
 }
 
 /**
- * Centralized, non-intrusive route ad placement used across public and authenticated pages.
- * Renders 728x90 Display Banner on desktop (>= 768px) and responsive Native Banner on mobile (< 768px),
- * ensuring zero duplicate units per page and complete exclusion on /login and /register.
+ * Centralized dual-sidebar layout for eligible public pages on wide desktop (>= 1200px).
+ * Left: 160x600 | Center: main page content | Right: 160x300.
+ * Hidden below 1200px and never rendered on /login, /register, or authenticated workspace routes.
  */
-export function AdsterraRoutePlacement({
+export function AdsterraDualSidebarLayout({
   routePath,
-  variant = "page",
-}: AdsterraRoutePlacementProps) {
-  const isDesktop = useIsDesktopViewport();
+  children,
+}: AdsterraDualSidebarLayoutProps) {
+  const isWideDesktop = useMediaMatch("(min-width: 1200px)");
+  const isEligible = isDualSidebarPublicRoute(routePath);
 
-  if (isAdsterraExcludedPath(routePath) || isDesktop === null) {
-    return null;
+  if (!isEligible || isWideDesktop !== true) {
+    return <>{children}</>;
   }
 
-  const slotClass =
-    variant === "workspace"
-      ? "fs-adsterra-route-wrap is-workspace"
-      : variant === "preview"
-      ? "fs-adsterra-route-wrap is-preview"
-      : variant === "public"
-      ? "fs-adsterra-route-wrap is-public"
-      : "fs-adsterra-route-wrap";
-
   return (
-    <div className={slotClass}>
-      {isDesktop ? (
-        <AdsterraDisplayBanner routeKey={`route-display-${routePath}`} />
-      ) : (
-        <AdsterraNativeBanner routeKey={`route-native-${routePath}`} />
-      )}
+    <div className="fs-dual-ad-shell">
+      <aside className="fs-dual-ad-rail is-left" aria-label="Advertisement">
+        <AdsterraSidebarUnit
+          adKey={LEFT_SIDEBAR_KEY}
+          scriptSrc={LEFT_SIDEBAR_SRC}
+          width={160}
+          height={600}
+          unitId="sidebar-left-160x600"
+          routeKey={routePath}
+        />
+      </aside>
+
+      <div className="fs-dual-ad-center">{children}</div>
+
+      <aside className="fs-dual-ad-rail is-right" aria-label="Advertisement">
+        <AdsterraSidebarUnit
+          adKey={RIGHT_SIDEBAR_KEY}
+          scriptSrc={RIGHT_SIDEBAR_SRC}
+          width={160}
+          height={300}
+          unitId="sidebar-right-160x300"
+          routeKey={routePath}
+        />
+      </aside>
     </div>
   );
 }

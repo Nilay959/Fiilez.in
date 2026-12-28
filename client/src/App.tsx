@@ -13,7 +13,7 @@ import { PublicPageView, PublicPageRoute } from "./pages/PublicPages";
 import { getArticleBySlug } from "./data/learningArticles";
 import { InvitePreviewPage } from "./pages/InvitePreviewPage";
 import { FeedbackPage } from "./pages/FeedbackPage";
-import { AdsterraRoutePlacement } from "./components/public/AdsterraAds";
+import { AdsterraDualSidebarLayout } from "./components/public/AdsterraAds";
 import { FeedbackWidget } from "./components/FeedbackWidget";
 import { ToastProvider, useToast } from "./components/Toast/ToastContext";
 import { UploadProvider } from "./components/Upload/UploadContext";
@@ -1065,7 +1065,6 @@ export function AppContent() {
             isAuthenticated={isAuthenticated}
             onNavigate={navigate}
           />
-          <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
         </div>
       </>
     );
@@ -1088,7 +1087,6 @@ export function AppContent() {
             isAuthenticated={isAuthenticated}
             onNavigate={navigate}
           />
-          <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
         </div>
       </>
     );
@@ -1100,16 +1098,15 @@ export function AppContent() {
       <>
         <PageLoadingBar active={isPageLoading} />
         <div key={`public-${normalizedPath}`} className="page-transition-wrap">
-          <PublicPageView
-            route={normalizedPath as PublicPageRoute}
-            articleSlug={learnArticleSlug}
-            user={user}
-            isAuthenticated={isAuthenticated}
-            onNavigate={navigate}
-          />
-          {normalizedPath !== "/learn" && !normalizedPath.startsWith("/learn/") && (
-            <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
-          )}
+          <AdsterraDualSidebarLayout routePath={normalizedPath}>
+            <PublicPageView
+              route={normalizedPath as PublicPageRoute}
+              articleSlug={learnArticleSlug}
+              user={user}
+              isAuthenticated={isAuthenticated}
+              onNavigate={navigate}
+            />
+          </AdsterraDualSidebarLayout>
         </div>
         {normalizedPath !== "/feedback" && (
           <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
@@ -1118,21 +1115,18 @@ export function AppContent() {
     );
   }
 
-  // 1. PUBLIC ROUTE: Landing Page ('/') — redirect logged-in users directly to '/app'
+  // 1. PUBLIC ROUTE: Landing Page ('/')
   if (normalizedPath === "/") {
-    if (isAuthenticated) {
-      navigate("/app", true);
-      return null;
-    }
     return (
       <>
         <PageLoadingBar active={isPageLoading} />
         <div key="landing-page" className="page-transition-wrap">
-          <LandingPage
-            onNavigate={navigate}
-            isAuthenticated={isAuthenticated}
-          />
-          <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
+          <AdsterraDualSidebarLayout routePath={normalizedPath}>
+            <LandingPage
+              onNavigate={navigate}
+              isAuthenticated={isAuthenticated}
+            />
+          </AdsterraDualSidebarLayout>
         </div>
         <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
       </>
@@ -1182,7 +1176,6 @@ export function AppContent() {
               fileId={standalonePreviewMatch[1]}
               onBack={(gid) => navigate(gid ? `/app/groups/${gid}` : "/app")}
             />
-            <AdsterraRoutePlacement routePath={normalizedPath} variant="preview" />
           </div>
         </>
       );
@@ -1205,7 +1198,6 @@ export function AppContent() {
                   Return to Workspace
                 </button>
               </div>
-              <AdsterraRoutePlacement routePath={normalizedPath} variant="page" />
             </div>
           </div>
         </>
@@ -1217,7 +1209,6 @@ export function AppContent() {
         <PageLoadingBar active={isPageLoading} />
         <div key="admin-portal" className="page-transition-wrap">
           <AdminPage user={user} onNavigate={navigate} />
-          <AdsterraRoutePlacement routePath={normalizedPath} variant="page" />
         </div>
       </>
     );
@@ -1237,8 +1228,8 @@ export function AppContent() {
             }}
             onLogout={handleLogout}
             onBackToFiles={() => navigate("/app")}
+            onNavigate={navigate}
           />
-          <AdsterraRoutePlacement routePath={normalizedPath} variant="page" />
         </div>
         <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
       </>
@@ -1261,7 +1252,6 @@ export function AppContent() {
               fileId={standalonePreviewMatch[1]}
               onBack={(gid) => navigate(gid ? `/app/groups/${gid}` : "/app")}
             />
-            <AdsterraRoutePlacement routePath={normalizedPath} variant="preview" />
           </div>
         </>
       );
@@ -1285,6 +1275,7 @@ export function AppContent() {
               onOpenSettings={() => window.open("/account", "_blank", "noopener,noreferrer")}
               onOpenNotifications={() => setNotificationsOpen(true)}
               onOpenAdmin={() => navigate("/admin")}
+              onLogoClick={() => navigate("/")}
               user={user}
               onLogout={handleLogout}
               onSelectFileFromGlobalSearch={(file) => {
@@ -1321,7 +1312,6 @@ export function AppContent() {
                 if (selectedGroupId) navigate(`/app/groups/${selectedGroupId}`);
               }}
             />
-            <AdsterraRoutePlacement routePath={normalizedPath} variant="workspace" />
           </div>
 
           {/* PANEL 3: RIGHT SIDEBAR / GROUP INFO DRAWER (Width: 340-380px) */}
@@ -1493,7 +1483,6 @@ export function AppContent() {
           onNavigate={navigate}
           isAuthenticated={isAuthenticated}
         />
-        <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
       </div>
     </>
   );

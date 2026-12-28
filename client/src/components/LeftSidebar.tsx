@@ -13,6 +13,7 @@ interface LeftSidebarProps {
   onOpenSettings: () => void;
   onOpenNotifications: () => void;
   onOpenAdmin?: () => void;
+  onLogoClick?: () => void;
   user: User | null;
   onLogout: () => void;
   onSelectFileFromGlobalSearch?: (file: FileItem) => void;
@@ -63,6 +64,7 @@ export function LeftSidebar({
   onOpenSettings,
   onOpenNotifications,
   onOpenAdmin,
+  onLogoClick,
   user,
   onLogout,
   onSelectFileFromGlobalSearch,
@@ -132,10 +134,21 @@ export function LeftSidebar({
     <aside className="fileshare-left-sidebar">
       {/* 1. Header (WhatsApp style) */}
       <div className="sidebar-header">
-        <div className="sidebar-brand-box">
+        <a
+          href="/"
+          className="sidebar-brand-box"
+          style={{ textDecoration: "none", color: "inherit", cursor: "pointer" }}
+          aria-label="Fiilez Home"
+          onClick={(e) => {
+            if (onLogoClick) {
+              e.preventDefault();
+              onLogoClick();
+            }
+          }}
+        >
           <BrandLogo size={34} />
           <span className="app-brand-title">Fiilez</span>
-        </div>
+        </a>
 
         <div className="sidebar-header-actions">
           {user?.role === "admin" && (

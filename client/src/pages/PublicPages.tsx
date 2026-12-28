@@ -150,7 +150,7 @@ function PublicHeader({
     <header className="fs-public-header">
       <div className="fs-public-header-inner">
         <PublicLink
-          href={isAuthenticated ? "/app" : "/"}
+          href="/"
           className="fs-public-brand"
           onNavigate={onNavigate}
           onAfterClick={() => setMobileMenuOpen(false)}

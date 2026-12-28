@@ -379,7 +379,16 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
             <span>Workspace</span>
           </button>
 
-          <div className="admin-brand-block">
+          <a
+            href="/"
+            className="admin-brand-block"
+            style={{ textDecoration: "none", color: "inherit", cursor: "pointer" }}
+            aria-label="Fiilez Home"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate("/");
+            }}
+          >
             <BrandLogo size={32} />
             <div className="admin-title-box">
               <div className="admin-title-row">
@@ -388,7 +397,7 @@ export function AdminPage({ user, onNavigate }: AdminPageProps) {
               </div>
               <span className="admin-subtext">System Administration & Analytics</span>
             </div>
-          </div>
+          </a>
         </div>
 
         <div className="admin-header-right">

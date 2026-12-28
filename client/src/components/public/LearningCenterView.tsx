@@ -17,11 +17,6 @@ import {
   getArticleBySlug,
 } from "../../data/learningArticles";
 import { PublicLink } from "./PublicLink";
-import {
-  AdsterraDisplayBanner,
-  AdsterraNativeBanner,
-  AdsterraRoutePlacement,
-} from "./AdsterraAds";
 
 interface LearningCenterViewProps {
   articleSlug?: string;
@@ -139,46 +134,38 @@ export function LearningCenterView({
             </nav>
           )}
 
-          {activeArticle.sections.map((section, sectionIdx) => (
-            <React.Fragment key={section.id}>
-              <section id={section.id} className="fs-article-section">
-                <h2>{section.heading}</h2>
-                {section.paragraphs.map((paragraph, idx) => (
-                  <p key={idx}>{paragraph}</p>
-                ))}
-                {section.subsections &&
-                  section.subsections.map((sub) => (
-                    <div key={sub.title} className="fs-article-subsection">
-                      <h3>{sub.title}</h3>
-                      <p>{sub.body}</p>
-                    </div>
-                  ))}
-                {section.bullets && section.bullets.length > 0 && (
-                  <ul className="fs-public-list">
-                    {section.bullets.map((bullet) => (
-                      <li key={bullet}>{bullet}</li>
-                    ))}
-                  </ul>
-                )}
-                {section.tip && (
-                  <div className="fs-doc-callout is-info">
-                    <div className="fs-doc-callout-icon">
-                      <Lightbulb size={16} />
-                    </div>
-                    <div>
-                      <strong>Practical Tip</strong>
-                      <p>{section.tip}</p>
-                    </div>
+          {activeArticle.sections.map((section) => (
+            <section key={section.id} id={section.id} className="fs-article-section">
+              <h2>{section.heading}</h2>
+              {section.paragraphs.map((paragraph, idx) => (
+                <p key={idx}>{paragraph}</p>
+              ))}
+              {section.subsections &&
+                section.subsections.map((sub) => (
+                  <div key={sub.title} className="fs-article-subsection">
+                    <h3>{sub.title}</h3>
+                    <p>{sub.body}</p>
                   </div>
-                )}
-              </section>
-              {sectionIdx === Math.min(1, activeArticle.sections.length - 1) && (
-                <AdsterraNativeBanner
-                  key={`native-${activeArticle.slug}`}
-                  routeKey={activeArticle.slug}
-                />
+                ))}
+              {section.bullets && section.bullets.length > 0 && (
+                <ul className="fs-public-list">
+                  {section.bullets.map((bullet) => (
+                    <li key={bullet}>{bullet}</li>
+                  ))}
+                </ul>
               )}
-            </React.Fragment>
+              {section.tip && (
+                <div className="fs-doc-callout is-info">
+                  <div className="fs-doc-callout-icon">
+                    <Lightbulb size={16} />
+                  </div>
+                  <div>
+                    <strong>Practical Tip</strong>
+                    <p>{section.tip}</p>
+                  </div>
+                </div>
+              )}
+            </section>
           ))}
 
           {activeArticle.faqs && activeArticle.faqs.length > 0 && (
@@ -226,11 +213,6 @@ export function LearningCenterView({
             </div>
           </div>
         </article>
-
-        <AdsterraDisplayBanner
-          key={`display-${activeArticle.slug}`}
-          routeKey={activeArticle.slug}
-        />
 
         {related.length > 0 && (
           <section className="fs-related-articles" aria-label="Related guides">
@@ -361,8 +343,6 @@ export function LearningCenterView({
           ))}
         </section>
       )}
-
-      <AdsterraRoutePlacement routePath="/learn" variant="public" />
     </div>
   );
 }

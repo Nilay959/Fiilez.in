@@ -1056,22 +1056,26 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
             </a>
           </nav>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <a
-              className="btn bg2 hm"
-              href={signInTarget}
-              style={{ height: 40 }}
-              onClick={(e) => handleRouteLink(e, signInTarget)}
-            >
-              Sign In
-            </a>
-            <a
-              className="btn bo"
-              href={getStartedTarget}
-              style={{ height: 40 }}
-              onClick={(e) => handleRouteLink(e, getStartedTarget)}
-            >
-              Get Started
-            </a>
+            {!isAuthenticated && (
+              <>
+                <a
+                  className="btn bg2 hm"
+                  href={signInTarget}
+                  style={{ height: 40 }}
+                  onClick={(e) => handleRouteLink(e, signInTarget)}
+                >
+                  Sign In
+                </a>
+                <a
+                  className="btn bo"
+                  href={getStartedTarget}
+                  style={{ height: 40 }}
+                  onClick={(e) => handleRouteLink(e, getStartedTarget)}
+                >
+                  Get Started
+                </a>
+              </>
+            )}
             <button
               type="button"
               className="fs-landing-mobile-toggle"
@@ -1170,28 +1174,30 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
               <span>Contact</span>
               <ChevronRight size={15} />
             </a>
-            <div className="fs-landing-mobile-auth">
-              <a
-                className="btn bg2"
-                href={signInTarget}
-                onClick={(e) => {
-                  setMobileMenuOpen(false);
-                  handleRouteLink(e, signInTarget);
-                }}
-              >
-                Sign In
-              </a>
-              <a
-                className="btn bo"
-                href={getStartedTarget}
-                onClick={(e) => {
-                  setMobileMenuOpen(false);
-                  handleRouteLink(e, getStartedTarget);
-                }}
-              >
-                Get Started
-              </a>
-            </div>
+            {!isAuthenticated && (
+              <div className="fs-landing-mobile-auth">
+                <a
+                  className="btn bg2"
+                  href={signInTarget}
+                  onClick={(e) => {
+                    setMobileMenuOpen(false);
+                    handleRouteLink(e, signInTarget);
+                  }}
+                >
+                  Sign In
+                </a>
+                <a
+                  className="btn bo"
+                  href={getStartedTarget}
+                  onClick={(e) => {
+                    setMobileMenuOpen(false);
+                    handleRouteLink(e, getStartedTarget);
+                  }}
+                >
+                  Get Started
+                </a>
+              </div>
+            )}
           </nav>
         )}
         <i className="prog" id="prog" />
@@ -2272,16 +2278,18 @@ export function LandingPage({ onNavigate, isAuthenticated }: LandingPageProps) {
                 Terms of Service
               </a>
             </div>
-            <div>
-              <div className="th">Account</div>
-              <a href={signInTarget} onClick={(e) => handleRouteLink(e, signInTarget)}>
-                Sign In
-              </a>
-              <br />
-              <a href={getStartedTarget} onClick={(e) => handleRouteLink(e, getStartedTarget)}>
-                Create Account
-              </a>
-            </div>
+            {!isAuthenticated && (
+              <div>
+                <div className="th">Account</div>
+                <a href={signInTarget} onClick={(e) => handleRouteLink(e, signInTarget)}>
+                  Sign In
+                </a>
+                <br />
+                <a href={getStartedTarget} onClick={(e) => handleRouteLink(e, getStartedTarget)}>
+                  Create Account
+                </a>
+              </div>
+            )}
           </div>
           <div className="sub" style={{ width: '100%' }}>
             © 2026 Fiilez. All rights reserved.

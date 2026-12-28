@@ -35,6 +35,7 @@ interface AccountPageProps {
   onUpdateUser: (user: User) => void;
   onLogout: () => void;
   onBackToFiles: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 const DEFAULT_PREFS: NotificationPreferences = {
@@ -57,6 +58,7 @@ export function AccountPage({
   onUpdateUser,
   onLogout,
   onBackToFiles,
+  onNavigate,
 }: AccountPageProps) {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<AccountTab>("profile");
@@ -414,11 +416,12 @@ export function AccountPage({
           <div className="account-header-divider" aria-hidden="true" />
 
           <a
-            href="/app"
+            href="/"
             className="account-brand-link"
             onClick={(e) => {
               e.preventDefault();
-              onBackToFiles();
+              if (onNavigate) onNavigate("/");
+              else onBackToFiles();
             }}
           >
             <BrandLogo size={26} />
