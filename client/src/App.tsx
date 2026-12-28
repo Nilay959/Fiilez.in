@@ -13,7 +13,6 @@ import { PublicPageView, PublicPageRoute } from "./pages/PublicPages";
 import { getArticleBySlug } from "./data/learningArticles";
 import { InvitePreviewPage } from "./pages/InvitePreviewPage";
 import { FeedbackPage } from "./pages/FeedbackPage";
-import { AdsterraDualSidebarLayout } from "./components/public/AdsterraAds";
 import { FeedbackWidget } from "./components/FeedbackWidget";
 import { ToastProvider, useToast } from "./components/Toast/ToastContext";
 import { UploadProvider } from "./components/Upload/UploadContext";
@@ -904,27 +903,6 @@ export function AppContent() {
     upsertCanonical(canonicalUrl);
     upsertOgMeta("og:url", canonicalUrl);
 
-    // Restrict Google AdSense script exclusively to suitable public content routes
-    const existingAdSense = document.querySelector(
-      'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
-    );
-    if (isPublicIndexable) {
-      if (!existingAdSense) {
-        const adScript = document.createElement("script");
-        adScript.async = true;
-        adScript.src =
-          "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8592649978959633";
-        adScript.crossOrigin = "anonymous";
-        document.head.appendChild(adScript);
-      }
-      if (existingAdSense) {
-        existingAdSense.remove();
-      }
-      document
-        .querySelectorAll('ins.adsbygoogle, iframe[id^="aswift_"], iframe[id^="google_esf"]')
-        .forEach((el) => el.remove());
-    }
-
     if (activeLearnArticle) {
       const articleTitle = `${activeLearnArticle.title} | Fiilez Learning Centre`;
       document.title = articleTitle;
@@ -1092,31 +1070,29 @@ export function AppContent() {
     );
   }
 
-  // 1. PUBLIC PAGES WITH DUAL ADSTERRA SIDEBARS ('/' and Public Info / Support routes)
+  // 1. PUBLIC PAGES ('/' and Public Info / Support routes)
   if (isPublicInfoRoute || normalizedPath === "/") {
     return (
       <>
         <PageLoadingBar active={isPageLoading} />
-        <AdsterraDualSidebarLayout routePath={normalizedPath}>
-          {normalizedPath === "/" ? (
-            <div key="landing-page" className="page-transition-wrap">
-              <LandingPage
-                onNavigate={navigate}
-                isAuthenticated={isAuthenticated}
-              />
-            </div>
-          ) : (
-            <div key="public-pages-view" className="page-transition-wrap">
-              <PublicPageView
-                route={normalizedPath as PublicPageRoute}
-                articleSlug={learnArticleSlug}
-                user={user}
-                isAuthenticated={isAuthenticated}
-                onNavigate={navigate}
-              />
-            </div>
-          )}
-        </AdsterraDualSidebarLayout>
+        {normalizedPath === "/" ? (
+          <div key="landing-page" className="page-transition-wrap">
+            <LandingPage
+              onNavigate={navigate}
+              isAuthenticated={isAuthenticated}
+            />
+          </div>
+        ) : (
+          <div key="public-pages-view" className="page-transition-wrap">
+            <PublicPageView
+              route={normalizedPath as PublicPageRoute}
+              articleSlug={learnArticleSlug}
+              user={user}
+              isAuthenticated={isAuthenticated}
+              onNavigate={navigate}
+            />
+          </div>
+        )}
         {normalizedPath !== "/feedback" && (
           <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
         )}

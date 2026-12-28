@@ -13,7 +13,6 @@ export interface PrerenderedRoute {
   canonical: string;
   ogType: "website" | "article";
   jsonLd: Record<string, unknown> | null;
-  includeAdSenseInStaticHtml: boolean;
 }
 
 const PUBLIC_META: Record<PublicPageRoute, { title: string; description: string }> = {
@@ -99,9 +98,6 @@ export function renderPublicRoute(routePath: string): PrerenderedRoute {
         description:
           "Private collaborative file sharing and organized study workspaces for academic groups.",
       },
-      // Keep base dist/index.html free of AdSense script so SPA auth/private fallbacks never receive it in raw HTML;
-      // App.tsx injects AdSense dynamically on '/' after route verification.
-      includeAdSenseInStaticHtml: false,
     };
   }
 
@@ -159,7 +155,6 @@ export function renderPublicRoute(routePath: string): PrerenderedRoute {
           },
         ],
       },
-      includeAdSenseInStaticHtml: true,
     };
   }
 
@@ -204,6 +199,5 @@ export function renderPublicRoute(routePath: string): PrerenderedRoute {
     canonical,
     ogType: "website",
     jsonLd,
-    includeAdSenseInStaticHtml: true,
   };
 }

@@ -8,9 +8,6 @@ const clientRoot = path.resolve(__dirname, "..");
 const distDir = path.join(clientRoot, "dist");
 const ssrOutDir = path.join(clientRoot, ".prerender-ssr");
 
-const ADSENSE_SCRIPT =
-  '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8592649978959633" crossorigin="anonymous"></script>';
-
 function escapeHtmlAttr(str) {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -61,10 +58,6 @@ function buildPageHtml(templateHtml, rendered) {
     extraHeadParts.push(
       `<script id="fs-structured-data" type="application/ld+json">${JSON.stringify(rendered.jsonLd)}</script>`
     );
-  }
-
-  if (rendered.includeAdSenseInStaticHtml) {
-    extraHeadParts.push(ADSENSE_SCRIPT);
   }
 
   out = out.replace("</head>", `    ${extraHeadParts.join("\n    ")}\n  </head>`);
