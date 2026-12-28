@@ -17,7 +17,11 @@ import {
   getArticleBySlug,
 } from "../../data/learningArticles";
 import { PublicLink } from "./PublicLink";
-import { AdsterraDisplayBanner, AdsterraNativeBanner } from "./AdsterraAds";
+import {
+  AdsterraDisplayBanner,
+  AdsterraNativeBanner,
+  AdsterraRoutePlacement,
+} from "./AdsterraAds";
 
 interface LearningCenterViewProps {
   articleSlug?: string;
@@ -358,7 +362,7 @@ export function LearningCenterView({
         </section>
       )}
 
-      <AdsterraDisplayBanner key="display-learn-index" routeKey="learn-index" />
+      <AdsterraRoutePlacement routePath="/learn" variant="public" />
     </div>
   );
 }

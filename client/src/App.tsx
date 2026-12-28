@@ -13,6 +13,7 @@ import { PublicPageView, PublicPageRoute } from "./pages/PublicPages";
 import { getArticleBySlug } from "./data/learningArticles";
 import { InvitePreviewPage } from "./pages/InvitePreviewPage";
 import { FeedbackPage } from "./pages/FeedbackPage";
+import { AdsterraRoutePlacement } from "./components/public/AdsterraAds";
 import { FeedbackWidget } from "./components/FeedbackWidget";
 import { ToastProvider, useToast } from "./components/Toast/ToastContext";
 import { UploadProvider } from "./components/Upload/UploadContext";
@@ -1064,6 +1065,7 @@ export function AppContent() {
             isAuthenticated={isAuthenticated}
             onNavigate={navigate}
           />
+          <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
         </div>
       </>
     );
@@ -1086,6 +1088,7 @@ export function AppContent() {
             isAuthenticated={isAuthenticated}
             onNavigate={navigate}
           />
+          <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
         </div>
       </>
     );
@@ -1104,6 +1107,9 @@ export function AppContent() {
             isAuthenticated={isAuthenticated}
             onNavigate={navigate}
           />
+          {normalizedPath !== "/learn" && !normalizedPath.startsWith("/learn/") && (
+            <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
+          )}
         </div>
         {normalizedPath !== "/feedback" && (
           <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
@@ -1126,6 +1132,7 @@ export function AppContent() {
             onNavigate={navigate}
             isAuthenticated={isAuthenticated}
           />
+          <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
         </div>
         <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
       </>
@@ -1175,6 +1182,7 @@ export function AppContent() {
               fileId={standalonePreviewMatch[1]}
               onBack={(gid) => navigate(gid ? `/app/groups/${gid}` : "/app")}
             />
+            <AdsterraRoutePlacement routePath={normalizedPath} variant="preview" />
           </div>
         </>
       );
@@ -1197,6 +1205,7 @@ export function AppContent() {
                   Return to Workspace
                 </button>
               </div>
+              <AdsterraRoutePlacement routePath={normalizedPath} variant="page" />
             </div>
           </div>
         </>
@@ -1208,6 +1217,7 @@ export function AppContent() {
         <PageLoadingBar active={isPageLoading} />
         <div key="admin-portal" className="page-transition-wrap">
           <AdminPage user={user} onNavigate={navigate} />
+          <AdsterraRoutePlacement routePath={normalizedPath} variant="page" />
         </div>
       </>
     );
@@ -1228,6 +1238,7 @@ export function AppContent() {
             onLogout={handleLogout}
             onBackToFiles={() => navigate("/app")}
           />
+          <AdsterraRoutePlacement routePath={normalizedPath} variant="page" />
         </div>
         <FeedbackWidget user={user} currentPath={currentPath} onNavigate={navigate} />
       </>
@@ -1250,6 +1261,7 @@ export function AppContent() {
               fileId={standalonePreviewMatch[1]}
               onBack={(gid) => navigate(gid ? `/app/groups/${gid}` : "/app")}
             />
+            <AdsterraRoutePlacement routePath={normalizedPath} variant="preview" />
           </div>
         </>
       );
@@ -1309,6 +1321,7 @@ export function AppContent() {
                 if (selectedGroupId) navigate(`/app/groups/${selectedGroupId}`);
               }}
             />
+            <AdsterraRoutePlacement routePath={normalizedPath} variant="workspace" />
           </div>
 
           {/* PANEL 3: RIGHT SIDEBAR / GROUP INFO DRAWER (Width: 340-380px) */}
@@ -1480,6 +1493,7 @@ export function AppContent() {
           onNavigate={navigate}
           isAuthenticated={isAuthenticated}
         />
+        <AdsterraRoutePlacement routePath={normalizedPath} variant="public" />
       </div>
     </>
   );

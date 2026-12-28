@@ -18,26 +18,47 @@ declare global {
   }
 }
 
+export function isAdsterraExcludedPath(pathname: string): boolean {
+  const normalized = (pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+  return normalized === "/login" || normalized === "/register";
+}
+
+function useIsDesktopViewport(): boolean | null {
+  const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(min-width: 768px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  return isDesktop;
+}
+
 interface AdUnitProps {
   routeKey: string;
+  className?: string;
 }
 
 /**
- * Adsterra Native Banner — placed naturally inside public Learning Centre articles.
- * Cleans up its injected script and container on unmount so private/other routes stay clean.
+ * Adsterra Native Banner — placed naturally inside article content or as a responsive
+ * mobile/compact placement on eligible routes. Cleans up script & DOM on unmount.
  */
-export function AdsterraNativeBanner({ routeKey }: AdUnitProps) {
+export function AdsterraNativeBanner({ routeKey, className = "" }: AdUnitProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
   const [adFailed, setAdFailed] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (isAdsterraExcludedPath(window.location.pathname)) return;
     const slotEl = slotRef.current;
     if (!slotEl) return;
 
     setAdFailed(false);
 
-    // Ensure no stale duplicate native script exists before injecting
     document
       .querySelectorAll('script[data-adsterra-unit="native"]')
       .forEach((node) => node.remove());
@@ -76,7 +97,7 @@ export function AdsterraNativeBanner({ routeKey }: AdUnitProps) {
 
   return (
     <aside
-      className="fs-adsterra-slot fs-adsterra-native"
+      className={`fs-adsterra-slot fs-adsterra-native ${className}`.trim()}
       aria-label="Sponsored content"
       ref={slotRef}
     >
@@ -87,33 +108,24 @@ export function AdsterraNativeBanner({ routeKey }: AdUnitProps) {
 }
 
 /**
- * Adsterra 728x90 Display Banner — shown only on desktop public Learning Centre pages
- * (>= 768px) and hidden on smaller screens to prevent horizontal overflow.
+ * Adsterra 728x90 Display Banner — shown only on desktop viewports (>= 768px)
+ * and hidden on smaller screens to prevent horizontal overflow.
  */
-export function AdsterraDisplayBanner({ routeKey }: AdUnitProps) {
+export function AdsterraDisplayBanner({ routeKey, className = "" }: AdUnitProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [isDesktop, setIsDesktop] = useState(false);
+  const isDesktop = useIsDesktopViewport();
   const [adFailed, setAdFailed] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(min-width: 768px)");
-    const update = () => setIsDesktop(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
 
   useEffect(() => {
     if (!isDesktop || typeof window === "undefined" || typeof document === "undefined") {
       return;
     }
+    if (isAdsterraExcludedPath(window.location.pathname)) return;
     const containerEl = containerRef.current;
     if (!containerEl) return;
 
     setAdFailed(false);
 
-    // Ensure no duplicate display script exists before injecting
     document
       .querySelectorAll('script[data-adsterra-unit="display-728x90"]')
       .forEach((node) => node.remove());
@@ -154,11 +166,51 @@ export function AdsterraDisplayBanner({ routeKey }: AdUnitProps) {
 
   return (
     <aside
-      className="fs-adsterra-slot fs-adsterra-display"
+      className={`fs-adsterra-slot fs-adsterra-display ${className}`.trim()}
       aria-label="Advertisement"
     >
       <span className="fs-adsterra-label">Advertisement</span>
       <div ref={containerRef} className="fs-adsterra-display-frame" />
     </aside>
+  );
+}
+
+interface AdsterraRoutePlacementProps {
+  routePath: string;
+  variant?: "public" | "workspace" | "page" | "preview";
+}
+
+/**
+ * Centralized, non-intrusive route ad placement used across public and authenticated pages.
+ * Renders 728x90 Display Banner on desktop (>= 768px) and responsive Native Banner on mobile (< 768px),
+ * ensuring zero duplicate units per page and complete exclusion on /login and /register.
+ */
+export function AdsterraRoutePlacement({
+  routePath,
+  variant = "page",
+}: AdsterraRoutePlacementProps) {
+  const isDesktop = useIsDesktopViewport();
+
+  if (isAdsterraExcludedPath(routePath) || isDesktop === null) {
+    return null;
+  }
+
+  const slotClass =
+    variant === "workspace"
+      ? "fs-adsterra-route-wrap is-workspace"
+      : variant === "preview"
+      ? "fs-adsterra-route-wrap is-preview"
+      : variant === "public"
+      ? "fs-adsterra-route-wrap is-public"
+      : "fs-adsterra-route-wrap";
+
+  return (
+    <div className={slotClass}>
+      {isDesktop ? (
+        <AdsterraDisplayBanner routeKey={`route-display-${routePath}`} />
+      ) : (
+        <AdsterraNativeBanner routeKey={`route-native-${routePath}`} />
+      )}
+    </div>
   );
 }
